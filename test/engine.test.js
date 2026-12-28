@@ -69,7 +69,7 @@ test('turn order, keeping, banking and the 500 opening', () => {
   assert.throws(() => F.bank(g, 'a', [0], 1), err('roll'));
   g = F.roll(g, 'a', [], 1, dice('112346'));
   assert.throws(() => F.roll(g, 'a', [], 1), err('none'));
-  assert.throws(() => F.roll(g, 'a', [2], 1), err('score'));
+  assert.throws(() => F.bank(g, 'a', [2], 1), err('score'));
   assert.throws(() => F.roll(g, 'a', [0, 0], 1), err('pick'));
   assert.throws(() => F.roll(g, 'a', [7], 1), err('pick'));
   assert.throws(() => F.bank(g, 'a', [0, 1], 1), err('open'));
@@ -111,12 +111,21 @@ test('holding dice for a straight', () => {
   g = five('23454'); for (const d of '16') assert.equal(F.judge(F.roll(g, 'a', [0, 1, 2, 3], 1, dice(d)).turn, [0, 1, 2, 4]).pts, 700);
 });
 
-test('what can and can not be held', () => {
-  let g = five('11234'); assert.throws(() => F.roll(g, 'a', at(g, '234'), 1), err('score')); assert.throws(() => F.roll(g, 'a', at(g, '112'), 1), err('score')); assert.deepEqual(F.judge(g.turn, at(g, '1234')).hold, [2, 3, 4]);
-  g = five('12636'); assert.throws(() => F.roll(g, 'a', at(g, '16'), 1), err('score')); assert.equal(F.judge(g.turn, at(g, '123')).pts, 100); assert.ok(!F.useful(g.turn).has(2));
-  g = five('33324'); assert.throws(() => F.roll(g, 'a', at(g, '324'), 1), err('score')); assert.deepEqual([...F.useful(g.turn)].sort(), [0, 1, 2]);
+test('any dice can be held, and only a straight uses them later', () => {
+  // two 6s held, then a third: no 600, and nothing else scores, so it is a farkle
+  let g = five('12663'), h = F.roll(g, 'a', at(g, '66'), 1, dice('624')); assert.equal(F.current(h).id, 'b'); assert.equal(h.last.n, 0); assert.deepEqual(h.last.held, [false, false, true, true, false]);
+  h = F.roll(g, 'a', at(g, '66'), 1, dice('651')); assert.equal(h.turn.pts, 0); assert.deepEqual(F.bestChoice(h.turn).pts, 150); // the 5 and the 1, not three 6s
+  // only what scores is counted: the 1 beside two 6s, three 3s beside a 4
+  assert.deepEqual(F.judge(g.turn, at(g, '166')), { score: [0], hold: [2, 3], pts: 100 }); assert.ok(!F.useful(g.turn).has(2));
+  h = five('33342'); assert.deepEqual(F.judge(h.turn, at(h, '3334')), { score: [0, 1, 2], hold: [3], pts: 300 }); assert.deepEqual([...F.useful(h.turn)].sort(), [0, 1, 2]);
+  // a die that scores can be passed over: roll the extra 1 again for the straight
+  g = five('12346'); h = F.roll(g, 'a', at(g, '1234'), 1, dice('1')); h = F.roll(h, 'a', [1, 2, 3], 1, dice('5')); assert.equal(h.turn.pts, 100); assert.equal(F.judge(h.turn, [1, 2, 3, 4]).pts, 650);
+  // nothing scored yet, all of the straight held
+  g = five('52346'); h = F.roll(g, 'a', at(g, '234'), 1, dice('15')); assert.equal(h.turn.pts, 0); assert.equal(F.bank(h, 'a', F.bestChoice(h.turn).pick, 1).players[0].score, 750);
+  // not allowed: nothing picked, no die left to roll, banking with nothing new that scores
+  g = five('12663'); assert.throws(() => F.roll(g, 'a', [], 1), err('none')); assert.throws(() => F.roll(g, 'a', [0, 1, 2, 3, 4], 1), err('score')); assert.throws(() => F.bank(g, 'a', [1, 2, 3], 1), err('score'));
   // 1 and 5 kept in one roll, the middle in the next: a straight with nothing held
-  g = five('15366'); let h = F.roll(g, 'a', at(g, '15'), 1, dice('234')); assert.equal(F.current(h).id, 'a'); assert.equal(F.bank(h, 'a', [2, 3, 4], 1).players[0].score, 750);
+  g = five('15366'); h = F.roll(g, 'a', at(g, '15'), 1, dice('234')); assert.equal(F.current(h).id, 'a'); assert.equal(F.bank(h, 'a', [2, 3, 4], 1).players[0].score, 750);
   h = F.roll(g, 'a', at(g, '15'), 1, dice('236')); assert.equal(F.current(h).id, 'b');
   // two dice to go: getting only one of them is still a farkle, and held dice never make three of a kind
   g = five('53466'); h = F.roll(g, 'a', at(g, '534'), 1, dice('26')); assert.equal(F.judge(h.turn, [1, 2, 3, 4]).straight, true); h = F.roll(g, 'a', at(g, '534'), 1, dice('24')); assert.equal(F.current(h).id, 'b'); h = F.roll(g, 'a', at(g, '534'), 1, dice('33')); assert.equal(F.current(h).id, 'b');
@@ -204,9 +213,11 @@ test('250 random games all end properly, moves never change their input', () => 
       let h;
       if (!t.dice) h = F.roll(g, id, [], now, die);
       else { const o = F.choices(t); assert.ok(o.length, 'never stuck');
-        let k = o[Math.floor(rnd() * o.length)]; const can = !F.bankBlock(g, t.pts + k.pts), more = [...F.useful(t)].filter((i) => !k.pick.includes(i) && rnd() < 0.6);
+        let k = o[Math.floor(rnd() * o.length)]; const can = !F.bankBlock(g, t.pts + k.pts), more = t.dice.map((_, i) => i).filter((i) => !t.kept[i] && !k.pick.includes(i) && rnd() < 0.6);
+        if (more.length && more.length < 4 && rnd() < 0.1) k = { pick: [], pts: 0 };
         if (more.length && !F.judge(t, [...k.pick, ...more]).why) { held++; k = { pick: [...k.pick, ...more] }; }
-        h = can && rnd() < 0.5 ? F.bank(g, id, k.pick, now) : F.roll(g, id, k.pick, now, die); }
+        if (!k.pick.length) k = o[0];
+        h = can && !F.judge(t, k.pick, true).why && rnd() < 0.5 ? F.bank(g, id, k.pick, now) : F.roll(g, id, k.pick, now, die); }
       assert.equal(JSON.stringify(g), was); assert.equal(h.rev, g.rev + 1); g = h;
     }
     const top = Math.max(...F.active(g).map((p) => p.score));
