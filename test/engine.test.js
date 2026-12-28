@@ -154,6 +154,9 @@ test('skip only after a day; join rules; rematch', () => {
   for (let i = 0; i < 6; i++) l = F.join(l, 'x' + i, 'n' + i, 0); assert.throws(() => F.join(l, 'q', 'q', 0), err('full'));
   g = jump(game(2), [9000, 0]); g = big(g, 'a'); g = bust(g, 'b'); const r = F.rematch(g, 'b', 5, 1);
   assert.equal(r.status, 'playing'); assert.deepEqual(r.players.map((p) => p.score), [0, 0]); assert.equal(F.current(r).id, 'b');
+  // Someone who left can't start the next game for the others.
+  g = F.remove(jump(game(3), [9000, 0, 0]), 'c', 'c', 4); g = big(g, 'a'); g = bust(g, 'b'); assert.equal(g.status, 'over');
+  assert.throws(() => F.rematch(g, 'c', 5), err('gone')); assert.equal(F.rematch(g, 'b', 5).players.length, 2);
 });
 
 test('250 random games all end properly, moves never change their input', () => {

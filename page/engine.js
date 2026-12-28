@@ -307,8 +307,8 @@
 
   function rematch(g0, id, now, first = 0) {
     if (g0.status !== 'over') no('playing', 'This game is not over yet.');
-    if (seat(g0, id) < 0) no('gone', 'You were not in this game.');
     const who = active(g0);
+    if (!who.some((p) => p.id === id)) no('gone', 'You were not in this game at the end.');
     if (who.length < 2) no('alone', 'You need at least two players.');
     const g = create({ id: who.some((p) => p.id === g0.host) ? g0.host : who[0].id, name: 'x', target: g0.rules.target, open: g0.rules.open, dice: sizeOf(g0), now });
     g.players = who.map((p) => newPlayer(p.id, p.name));
