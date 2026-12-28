@@ -6,7 +6,7 @@ A turn based dice game for 2 to 8 people, with five dice. Each person plays on t
 `npm install`, then `npm start`, and open http://localhost:8787.
 
 ## Put it online (Cloudflare, free plan)
-- **From the dashboard:** Workers & Pages, Create, import this repository, keep the name `family-farkle` and the settings it finds, Deploy. After that, every merge to `main` goes online by itself.
+- **From the dashboard:** Workers & Pages, Create application, GitHub, pick this repository, keep the name `family-farkle` (it has to match `wrangler.jsonc`) and the settings it finds, Save and Deploy. After that, every merge to `main` goes online by itself.
 - **From a terminal:** `npx wrangler login`, then `npm run deploy`.
 
 It then has an address like `family-farkle.YOURNAME.workers.dev`. No keys or settings are needed.
