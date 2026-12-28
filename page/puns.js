@@ -59,14 +59,16 @@
     'Let\'s get one thing straight, {n}. It wasn\'t that.',
     '{n} went straight for it and straight into a ditch.',
     'To set the record straight, {n}, that was terrible.',
-    'Straight answer, {n}? You should have banked it.',
+    'Straight answer, {n}? That was a bad idea.',
   ];
 
   // The same farkle gets the same line on every phone, and farkles in a row don't repeat until a list runs out.
   function pun(g) {
     const l = g.last;
     if (!l || l.k !== 'farkle' || !Number.isFinite(g.created)) return '';
-    const list = l.held && l.held.some(Boolean) ? STRAIGHT : l.n >= 500 ? LOTS : l.n ? ANY : NOTHING.concat(ANY);
+    const set = l.dice ? l.dice.filter((_, i) => l.kept[i] || (l.held && l.held[i])) : [];
+    const chasing = l.held && l.held.some(Boolean) && new Set(set).size === set.length && Math.max(...set) - Math.min(...set) < l.dice.length;
+    const list = chasing ? STRAIGHT : l.n >= 500 ? LOTS : l.n ? ANY : NOTHING.concat(ANY);
     const count = g.players.reduce((n, p) => n + (p.farkles || 0), 0);
     const line = list[(Math.floor(g.created / 1000) + count) % list.length];
     return line.replace(/\{(n|p)\}/g, (_, k) => (k === 'n' ? g.players[l.p].name : l.n.toLocaleString('en-US')));

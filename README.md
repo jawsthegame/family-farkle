@@ -25,7 +25,7 @@ Change the points in `SCORES` at the top of `page/engine.js`. The game, the serv
 | Straight, 1 to 5 or 2 to 6 | 750 |
 | Full house (three of one, two of another) | 1,000 |
 
-Dice only combine when they come from one roll, except for a straight. Beside a die that scores, a player can hold others for a straight and roll the rest. A roll that scores nothing and doesn't finish the straight is a farkle. A finished straight is 750 for all five dice, in place of any 1 or 5 already counted.
+A player can hold any dice and roll the rest. Dice only combine when they come from one roll, except for a straight, so held dice are worth nothing unless they finish one. A roll that scores nothing and doesn't finish a straight is a farkle. A finished straight is 750 for all five dice, in place of any 1 or 5 already counted.
 
 You need 750 in one turn to get on the board (this can be turned off per game). When someone banks the target (10,000 or 5,000), everyone else gets one last turn. A tie goes to whoever got there first. Someone who leaves can't win, even if they set the score to beat.
 

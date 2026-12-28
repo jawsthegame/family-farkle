@@ -206,10 +206,10 @@
       h('tbody', null, [1, 2, 3, 4, 5, 6].map((n) => h('tr', null, h('th', { scope: 'row', 'aria-label': n + 's' }, h('span', { class: 'minis', svg: face(n) })), [3, 4, 5].map((k) => h('td', null, num(F.SCORES.kind[n][k]))))))),
     h('p', { class: 'soft small' }, 'You always get the best score your dice can make.')];
   const rules = (r) => h('ol', { class: 'rules' }, [
-    'Roll all five dice. Keep at least one die that scores, then roll the rest or bank your points.',
-    'If a roll has nothing that scores, that is a farkle. Your turn ends and its points are gone.',
+    'Roll all five dice. Keep the ones that score, then roll the rest or bank your points.',
+    'If a roll has nothing that scores and does not finish a straight, that is a farkle. Your turn ends and its points are gone.',
     'If all your dice score, you have hot dice. You can roll them all again and add to the same turn.',
-    'Dice only combine when they come from the same roll, except for a straight. Beside a die that scores, you can hold others for a straight and roll the rest. If that roll scores nothing and does not finish the straight, it is a farkle.',
+    'You can hold any dice you like and roll the rest. Held dice are worth nothing unless they finish a straight. Everything else has to come from one roll.',
     `A straight is worth ${num(F.SCORES.straight)} for all five dice together, however many rolls it took.`,
     r ? (r.open ? `To get on the board you need ${num(r.open)} in one turn. After that you can bank any amount.` : 'You can bank any amount from your first turn.')
       : `To get on the board you need ${F.OPEN} in one turn, unless you turn that off when you start.`,
@@ -356,9 +356,9 @@
     const all = Array.from({ length: F.sizeOf(g) }, (_, i) => i), free = d ? all.filter((i) => !d.kept[i]) : [], useful = fromTurn ? F.useful(t) : new Set();
     const dice = h('div', { class: 'dice' + (all.length === 5 ? ' five' : '') + (ui.shake ? ' shake' : '') + (free.every((i) => ui.sel.includes(i)) ? ' all' : ''), id: 'dice', role: 'group', 'aria-label': 'Dice' }, all.map((i) => {
       if (!d) return h('span', { class: 'die blank' });
-      const n = d.dice[i], kept = d.kept[i], held = F.isHeld(d, i), on = my && fromTurn ? ui.sel.includes(i) : held && fromTurn, dull = fromTurn ? !kept && !useful.has(i) : g.last.k === 'farkle' && !kept;
-      const label = `${n}, ${kept ? 'kept' : on ? (held ? 'held for a straight' : 'picked') : dull ? 'does not score' : held ? 'was held' : 'can be kept'}`;
-      return h('button', { type: 'button', id: 'd' + i, class: 'die' + (kept ? ' kept' : held && on ? ' on held' : on ? ' on' : dull ? ' dull' : ''), svg: face(n), 'aria-label': label, 'aria-pressed': String(on), disabled: !freeNow || kept || dull,
+      const n = d.dice[i], kept = d.kept[i], held = F.isHeld(d, i), on = my && fromTurn ? ui.sel.includes(i) : held && fromTurn, dull = fromTurn ? !kept && !held && !useful.has(i) : g.last.k === 'farkle' && !kept;
+      const label = `${n}, ${kept ? 'kept' : on ? (held ? 'held' : 'picked') : held ? 'was held' : dull ? 'does not score' : 'can be kept'}`;
+      return h('button', { type: 'button', id: 'd' + i, class: 'die' + (kept ? ' kept' : held && on ? ' on held' : on ? ' on' : dull ? ' dull' : ''), svg: face(n), 'aria-label': label, 'aria-pressed': String(on), disabled: !freeNow || kept,
         onclick: () => { ui.sel = on ? ui.sel.filter((x) => x !== i) : [...ui.sel, i].sort(); say(''); render(); } });
     }));
     let stamp = '', good = false;
@@ -378,10 +378,10 @@
     let msg = ui.msg;
     if (!msg && my && !ui.busy) {
       if (!t.dice) msg = one ? `${cur.name}, it's your turn.` : "It's your turn.";
-      else if (!news.length) msg = ui.sel.length ? 'Tap the new dice you want to keep.' : 'Tap the dice you want to keep.';
-      else if (!pts) msg = news.length === 1 && !ui.sel.some((i) => F.isHeld(t, i)) ? (F.keeps(t.dice, free).some((k) => k.pick.length > 1 && k.pick.every((i) => t.dice[i] === t.dice[news[0]])) ? 'That die needs others with it to score.' : 'That die needs one that scores beside it.') : j.why;
-      else if (j.why) msg = j.why;
-      else if (holding.length) msg = `You're holding ${list(holding.map(String))} for a straight. If you roll and nothing scores, it's a farkle.${block ? ' ' + block : ''}`;
+      else if (!ui.sel.length) msg = 'Tap the dice you want to keep.';
+      else if (j.why) msg = pts && !block ? `${j.why.slice(0, -1)}, or bank.` : j.why + (block ? ' ' + block : '');
+      else if (!news.length) msg = 'Tap any new dice you want to keep, or roll on.';
+      else if (holding.length) msg = `You're holding ${list(holding.map(String))}. Held dice only count if they finish a straight.${pts && block ? ' ' + block : ''}`;
       else if (block) msg = block;
       else if (left === 0) msg = 'They all score. You can roll all your dice again.';
     }
@@ -396,7 +396,7 @@
       h('p', { class: 'msg' + (ui.bad ? ' bad' : ''), id: 'msg' }, msg),
       my && h('div', { class: 'act row' },
         t.dice && btn('bank', pts && !block ? `Bank ${num(total)}` : 'Bank', doBank, 'sun', ui.busy || !!jb.why || !!block),
-        btn('roll', ui.shake ? 'Rolling' : !t.dice ? 'Roll the dice' : !pts || j.why ? 'Roll again' : left === 0 ? '…and rolling!' : `Roll ${left} ${left === 1 ? 'die' : 'dice'}`, doRoll, '', ui.busy || (!!t.dice && !!j.why))),
+        btn('roll', ui.shake ? 'Rolling' : !t.dice ? 'Roll the dice' : j.why ? 'Roll again' : left === 0 ? '…and rolling!' : `Roll ${left} ${left === 1 ? 'die' : 'dice'}`, doRoll, '', ui.busy || (!!t.dice && !!j.why))),
       !my && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
