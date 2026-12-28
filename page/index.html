@@ -91,7 +91,7 @@ section{display:grid;gap:10px}
 .shake.all .die,.shake .die:not(.kept):not(.on){animation:wob .28s infinite alternate ease-in-out}
 .shake .die:nth-child(even){animation-delay:-.14s}
 @keyframes wob{from{transform:rotate(-14deg) translateY(-5px)}to{transform:rotate(14deg) translateY(5px)}}
-.stamp{font:400 34px/1.05 var(--show);text-align:center;color:var(--coral)}
+.stamp{overflow-wrap:anywhere;font:400 34px/1.05 var(--show);text-align:center;color:var(--coral)}
 .pun{margin:0;text-align:center;font-weight:600;overflow-wrap:anywhere;text-wrap:balance}
 .stamp.good{color:var(--sun)}
 .turn{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:44px}

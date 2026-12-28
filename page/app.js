@@ -379,9 +379,9 @@
     if (!msg && my && !ui.busy) {
       if (!t.dice) msg = one ? `${cur.name}, it's your turn.` : "It's your turn.";
       else if (!news.length) msg = ui.sel.length ? 'Tap the new dice you want to keep.' : 'Tap the dice you want to keep.';
-      else if (!pts) msg = news.length === 1 && !ui.sel.some((i) => F.isHeld(t, i)) ? 'That die needs one that scores beside it.' : j.why;
+      else if (!pts) msg = news.length === 1 && !ui.sel.some((i) => F.isHeld(t, i)) ? (F.keeps(t.dice, free).some((k) => k.pick.length > 1 && k.pick.every((i) => t.dice[i] === t.dice[news[0]])) ? 'That die needs others with it to score.' : 'That die needs one that scores beside it.') : j.why;
       else if (j.why) msg = j.why;
-      else if (holding.length) msg = `You're holding ${list(holding.map(String))} for a straight. If you roll and nothing scores, it's a farkle.`;
+      else if (holding.length) msg = `You're holding ${list(holding.map(String))} for a straight. If you roll and nothing scores, it's a farkle.${block ? ' ' + block : ''}`;
       else if (block) msg = block;
       else if (left === 0) msg = 'They all score. You can roll all your dice again.';
     }
@@ -392,7 +392,7 @@
       need > 0 && h('p', { class: 'notice' }, `Last turn for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
-        h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { ui.sel = best.pick; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
+        h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
       h('p', { class: 'msg' + (ui.bad ? ' bad' : ''), id: 'msg' }, msg),
       my && h('div', { class: 'act row' },
         t.dice && btn('bank', pts && !block ? `Bank ${num(total)}` : 'Bank', doBank, 'sun', ui.busy || !!jb.why || !!block),

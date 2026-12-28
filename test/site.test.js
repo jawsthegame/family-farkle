@@ -63,8 +63,9 @@ test('holding dice for a straight on the screen', T, async () => {
   await tap(a, 4); assert.equal(await a.locator('#turnpts').innerText(), '750'); assert.equal(await a.locator('#roll').innerText(), '…and rolling!'); await a.click('#bank'); await b.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().players[0].score, 750);
   // Ben holds, gets another 1, lets the held dice go, then holds again and misses
   s.dice = [1, 2, 3, 4, 6]; await b.click('#roll'); await b.waitForSelector('#best'); await tap(b, 0, 1, 2, 3); s.dice = [1]; await b.click('#roll'); await b.waitForSelector('.die.held'); await b.waitForSelector('#best'); await tap(b, 4); assert.match(await msg(b), /let them go/); assert.equal(await b.locator('#roll').isDisabled(), true);
-  await tap(b, 1, 2, 3); assert.equal(await b.locator('#roll').innerText(), 'Roll 3 dice'); s.dice = [6, 6, 2]; await b.click('#roll'); await a.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().last.n, 200); assert.equal(g().players[1].score, 0);
-  const pun = await a.locator('#pun').innerText(); assert.ok(pun.includes('Ben'), pun); assert.equal(await b.locator('#pun').innerText(), pun);
+  await tap(b, 1, 2, 3); assert.equal(await b.locator('#roll').innerText(), 'Roll 3 dice'); s.dice = [6, 6, 2]; await b.click('#roll'); await a.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().last.n, 200); // "Pick the best" keeps what is held when it still fits
+  s.dice = [1, 2, 3, 6, 6]; await a.click('#roll'); await a.waitForSelector('#best'); await tap(a, 0, 1, 2); s.dice = [5, 6]; await a.click('#roll'); await a.waitForSelector('.die.held'); await a.click('#best'); assert.equal(await a.locator('.die.held').count(), 2); assert.equal(await a.locator('#roll').innerText(), 'Roll 1 die'); s.dice = [6]; await a.click('#roll'); await b.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().last.n, 150); assert.equal(g().players[1].score, 0);
+  const pun = await a.locator('#pun').innerText(); assert.ok(pun.includes('Ann'), pun); assert.equal(await b.locator('#pun').innerText(), pun);
   for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
 
 test('a dropped connection after the roll was saved shows the saved dice, not new ones', T, async () => {

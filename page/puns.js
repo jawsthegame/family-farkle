@@ -19,7 +19,7 @@
     'There are six sides to every story, {n}, and you lose in all of them.',
     '{n} is a real roll model for what not to do.',
     'Stick to egg rolls, {n}.',
-    'Roll call! Points? Absent. {n}? Also not all there.',
+    'Roll call! Points? Absent. {n}? Sent to the principal.',
     '{n} has been dice-qualified from bragging.',
     'You have to roll with the punches, {n}. That one was right in the face.',
     '{n}, that was dice-functional.',
@@ -35,14 +35,14 @@
     'Rock and roll, {n}. You sank like the first one.',
     'Payroll called, {n}. You\'re not on it.',
     'That roll was stale, {n}. Even the ducks said no.',
-    'Dicey move, {n}. Dumb, too.',
+    'That was a dicey move, {n}, and the dice moved out.',
     'Heads will roll, {n}. It\'s a shame your dice won\'t.',
     '{n}, that was dice-gusting. There are children watching.',
     'Snake eyes would have been kinder, {n}. Even the snake looked away.',
   ];
   const NOTHING = [ // farkled before scoring anything
     'Nothing rolled, nothing gained, {n}.',
-    'Zero points, {n}. At least you\'re well rounded.',
+    'Zero points, {n}. You really cornered the market on nothing.',
     '{n} came, {n} shook, {n} got nothing. Veni, vidi, dicey.',
     'That\'s not a start, {n}. That\'s a non-starter.',
     '{n} rolled out of bed for this?',
@@ -55,19 +55,19 @@
     'Easy come, easy throw. Say goodbye to {p} points, {n}.',
   ];
   const STRAIGHT = [ // was holding dice for a straight
-    '{n} can\'t think straight, let alone roll one.',
+    'Straight to the back of the line, {n}.',
     'Let\'s get one thing straight, {n}. It wasn\'t that.',
     '{n} went straight for it and straight into a ditch.',
     'To set the record straight, {n}, that was terrible.',
-    'Going straight didn\'t work out for {n}. Back to a life of crime.',
+    'Straight answer, {n}? You should have banked it.',
   ];
 
-  // The same farkle gets the same line on every phone, and a game goes through a list before it repeats.
+  // The same farkle gets the same line on every phone, and farkles in a row don't repeat until a list runs out.
   function pun(g) {
     const l = g.last;
-    if (!l || l.k !== 'farkle') return '';
+    if (!l || l.k !== 'farkle' || !Number.isFinite(g.created)) return '';
     const list = l.held && l.held.some(Boolean) ? STRAIGHT : l.n >= 500 ? LOTS : l.n ? ANY : NOTHING.concat(ANY);
-    const count = g.players.reduce((n, p) => n + p.farkles, 0);
+    const count = g.players.reduce((n, p) => n + (p.farkles || 0), 0);
     const line = list[(Math.floor(g.created / 1000) + count) % list.length];
     return line.replace(/\{(n|p)\}/g, (_, k) => (k === 'n' ? g.players[l.p].name : l.n.toLocaleString('en-US')));
   }
