@@ -1,0 +1,352 @@
+/* Farkle rules. No screen code and no storage code in here: every move takes a game, returns a new one,
+   and throws a GameError if the move is not allowed. Works in the page and in Node. */
+(function (root) {
+  const OPEN_WAIT = 24 * 3600 * 1000; // how long a turn sits before another player may skip it
+  const MAX_PLAYERS = 8;
+  const LOG_MAX = 60;
+  const DICE = 5;       // the family plays with five. Games also work with six (rules.dice), which adds the six dice sets below.
+  const OPEN = 750;     // points needed in one turn to get on the board
+
+  class GameError extends Error {
+    constructor(code, message) { super(message); this.code = code; }
+  }
+  const no = (code, message) => { throw new GameError(code, message); };
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+
+  // ---- scoring -------------------------------------------------------------
+
+  const counts = (dice) => { const c = [0, 0, 0, 0, 0, 0, 0]; for (const d of dice) c[d]++; return c; };
+  // The family's scoring. Change the points here and both the game and its score card follow.
+  // kind lists three, four, five (and six) of each number. The 1s are their own case.
+  const SCORES = {
+    single: { 1: 100, 5: 50 },
+    kind: {
+      1: { 3: 300, 4: 1000, 5: 10000, 6: 100000 },
+      2: { 3: 200, 4: 400, 5: 2000, 6: 4000 },
+      3: { 3: 300, 4: 600, 5: 3000, 6: 6000 },
+      4: { 3: 400, 4: 800, 5: 4000, 6: 8000 },
+      5: { 3: 500, 4: 1000, 5: 5000, 6: 10000 },
+      6: { 3: 600, 4: 1200, 5: 6000, 6: 12000 },
+    },
+    straight: 750,
+    fullHouse: 1000,              // three of one number and two of another, five dice only
+    twoPair: { 1: 300, 5: 250 },  // two pair and a 1, or two pair and a 5, all in one roll of five dice
+    threePairs: 1500, fourAndPair: 1500, twoTriplets: 2500,
+  };
+
+  // Every die different and in a row: 1 to 5 or 2 to 6 with five dice, 1 to 6 with six.
+  const isStraight = (dice, size) => dice.length === size && new Set(dice).size === size && Math.max(...dice) - Math.min(...dice) === size - 1;
+
+  const isFullHouse = (dice, size) => size === 5 && dice.length === 5 && counts(dice).includes(3) && counts(dice).includes(2);
+
+  // Two pair with a 1 or a 5 left over: gives that odd die, or 0.
+  function twoPairOdd(dice, size) {
+    if (size !== 5 || dice.length !== 5) return 0;
+    const c = counts(dice);
+    return c.filter((n) => n === 2).length === 2 && SCORES.twoPair[c.indexOf(1)] ? c.indexOf(1) : 0;
+  }
+
+  // Best score that uses EVERY die given, or 0 if some die is left over. `size` is how many dice the game has.
+  function scoreAll(dice, size = DICE) {
+    if (!dice.length || dice.length > size) return 0;
+    const c = counts(dice);
+    let best = isStraight(dice, size) ? SCORES.straight : isFullHouse(dice, size) ? SCORES.fullHouse : SCORES.twoPair[twoPairOdd(dice, size)] || 0;
+    if (dice.length === 6) {
+      const seen = c.filter((n) => n > 0).sort((a, b) => b - a).join('');
+      if (seen === '222') best = SCORES.threePairs;
+      if (seen === '42') best = SCORES.fourAndPair;
+      if (seen === '33') best = SCORES.twoTriplets;
+    }
+    let sum = 0;
+    for (let f = 1; f <= 6; f++) {
+      if (!c[f]) continue;
+      const s = faceScore(f, c[f]);
+      if (!s) return best;
+      sum += s;
+    }
+    return Math.max(best, sum);
+  }
+
+  function faceScore(face, n) {
+    const single = SCORES.single[face] || 0;
+    let best = single * n;
+    for (let k = 3; k <= n; k++) {
+      const set = SCORES.kind[face][k];
+      const rest = n - k;
+      if (rest && !single) continue;
+      best = Math.max(best, set + single * rest);
+    }
+    return best;
+  }
+
+  // Every way to keep some of these positions so that all of them score.
+  function keeps(dice, free) {
+    const out = [];
+    for (let m = 1; m < 1 << free.length; m++) {
+      const pick = free.filter((_, i) => m & (1 << i));
+      const pts = scoreAll(pick.map((i) => dice[i]), dice.length);
+      if (pts) out.push({ pick, pts });
+    }
+    return out;
+  }
+
+  // The best keep to suggest. Between equal scores, using every die wins (you get to roll them all again), then using the fewest.
+  function bestKeep(dice, free) {
+    const all = (k) => (k.pick.length === free.length ? 0 : k.pick.length);
+    return keeps(dice, free).sort((a, b) => b.pts - a.pts || all(a) - all(b))[0] || null;
+  }
+
+  const canScore = (dice, size = dice.length) => dice.some((d) => SCORES.single[d]) || counts(dice).some((n) => n > 2) || scoreAll(dice, size) > 0;
+
+  function describe(dice, size = DICE) {
+    const c = counts(dice), name = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+    const plural = (f, n) => (n === 1 ? name[f] : name[f] + (f === 6 ? 'es' : 's'));
+    const total = scoreAll(dice, size);
+    if (!total) return '';
+    if (isStraight(dice, size)) return 'Straight';
+    if (isFullHouse(dice, size) && total === SCORES.fullHouse) return 'Full house';
+    if (twoPairOdd(dice, size)) return `Two pair and a ${twoPairOdd(dice, size)}`;
+    if (dice.length === 6) {
+      const seen = c.filter((n) => n > 0).sort((a, b) => b - a).join('');
+      if (total === SCORES.threePairs && seen === '222') return 'Three pairs';
+      if (total === SCORES.fourAndPair && seen === '42') return 'Four of a kind and a pair';
+      if (total === SCORES.twoTriplets && seen === '33') return 'Two triplets';
+    }
+    const parts = [];
+    for (let f = 1; f <= 6; f++) if (c[f]) parts.push(name[c[f]] + ' ' + plural(f, c[f]));
+    const s = parts.join(' and ');
+    return s[0].toUpperCase() + s.slice(1);
+  }
+
+  // ---- dice ----------------------------------------------------------------
+
+  function fairDie() {
+    const a = new Uint8Array(1);
+    do { root.crypto.getRandomValues(a); } while (a[0] >= 252); // 252 = 42 * 6, so no face is favoured
+    return (a[0] % 6) + 1;
+  }
+
+  // ---- games ---------------------------------------------------------------
+
+  // Names lose anything that can't be seen (blank letters, marks that turn text around), so nobody shows up nameless.
+  const cut = (s, n) => { let out = ''; for (const c of s) { if (out.length + c.length > n) break; out += c; } return out; }; // never splits an emoji
+  function cleanName(s) {
+    const n = cut(String(s || '').replace(/\s+/g, ' ').replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u115f\u1160\u2800\u3164\uffa0]/gu, '').trim(), 16).trim();
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(n) ? n : '';
+  }
+  const newPlayer = (id, name) => ({ id, name: cleanName(name) || 'Player', score: 0, farkles: 0, left: false });
+
+  function create({ id, name, target = 10000, open = OPEN, dice = DICE, now }) {
+    return {
+      v: 1, rev: 1, status: 'lobby', rules: { target, open, dice }, host: id,
+      players: [newPlayer(id, name)], turn: null, final: null, last: null, log: [],
+      winner: null, next: null, created: now, updated: now,
+    };
+  }
+
+  const sizeOf = (g) => g.rules.dice || 6; // the first games saved had six and did not say so
+  const freshTurn = (p, now) => ({ p, dice: null, kept: [], pts: 0, rolls: 0, hot: false, at: now });
+  const seat = (g, id) => g.players.findIndex((p) => p.id === id);
+  const active = (g) => g.players.filter((p) => !p.left);
+  const current = (g) => (g.status === 'playing' ? g.players[g.turn.p] : null);
+
+  function begin(g, now) {
+    g.rev++; g.updated = now;
+    return g;
+  }
+  function note(g, entry) { g.log.push(entry); if (g.log.length > LOG_MAX) g.log.shift(); }
+
+  function join(g0, id, name, now) {
+    if (g0.status !== 'lobby') no('started', 'This game has already started.');
+    if (seat(g0, id) >= 0) no('joined', 'You are already in this game.');
+    if (g0.players.length >= MAX_PLAYERS) no('full', 'This game is full.');
+    const wanted = cleanName(name) || 'Player';
+    let label = wanted;
+    for (let n = 2; g0.players.some((p) => p.name.toLowerCase() === label.toLowerCase()); n++) label = cut(wanted, 14) + ' ' + n;
+    const g = begin(copy(g0), now);
+    g.players.push(newPlayer(id, label));
+    return g;
+  }
+
+  function start(g0, id, now, first = 0) {
+    if (g0.status !== 'lobby') no('started', 'This game has already started.');
+    if (g0.host !== id) no('host', 'Only the person who made the game can start it.');
+    if (g0.players.length < 2) no('alone', 'You need at least two players.');
+    const g = begin(copy(g0), now);
+    g.status = 'playing';
+    g.turn = freshTurn(first % g.players.length, now);
+    return g;
+  }
+
+  function myTurn(g, id) {
+    if (g.status !== 'playing') no('over', 'This game is not being played right now.');
+    if (current(g).id !== id) no('turn', 'It is not your turn.');
+  }
+
+  // Check a choice of dice (positions 0 to 5) and add its points to the turn.
+  function take(g, pick) {
+    const t = g.turn;
+    if (!t.dice) no('roll', 'Roll first.');
+    if (!Array.isArray(pick) || !pick.length) no('none', 'Pick at least one die that scores.');
+    if (new Set(pick).size !== pick.length || pick.some((i) => !Number.isInteger(i) || i < 0 || i >= t.dice.length || t.kept[i])) no('pick', 'Those dice are not free.');
+    const pts = scoreAll(pick.map((i) => t.dice[i]), t.dice.length);
+    if (!pts) no('score', 'Every die you keep has to score.');
+    t.pts += pts;
+    for (const i of pick) t.kept[i] = true;
+    return pts;
+  }
+
+  function roll(g0, id, pick, now, die = fairDie) {
+    myTurn(g0, id);
+    const g = begin(copy(g0), now), t = g.turn;
+    if (t.dice) {
+      take(g, pick);
+      t.hot = t.kept.every(Boolean);
+      if (t.hot) t.kept = t.kept.map(() => false);
+    } else { t.dice = Array(sizeOf(g)).fill(0); t.kept = t.dice.map(() => false); }
+    const thrown = t.dice.map((_, i) => i).filter((i) => !t.kept[i]);
+    for (const i of thrown) t.dice[i] = die();
+    t.rolls++; t.at = now;
+    g.last = null;
+    if (!canScore(thrown.map((i) => t.dice[i]), t.dice.length)) {
+      const p = g.players[t.p];
+      p.farkles++;
+      g.last = { k: 'farkle', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, rolls: t.rolls };
+      note(g, { k: 'farkle', p: t.p, n: t.pts });
+      pass(g, now);
+    }
+    return g;
+  }
+
+  // Why banking is not allowed right now, or '' if it is.
+  function bankBlock(g, pts) {
+    const p = current(g), need = g.rules.open;
+    if (p.score === 0 && need && pts < need) return 'You need ' + need + ' in one turn to get on the board.';
+    return '';
+  }
+
+  function bank(g0, id, pick, now) {
+    myTurn(g0, id);
+    const g = begin(copy(g0), now), t = g.turn, p = g.players[t.p];
+    take(g, pick);
+    const why = bankBlock(g, t.pts);
+    if (why) no('open', why);
+    p.score += t.pts;
+    g.last = { k: 'bank', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, rolls: t.rolls };
+    note(g, { k: 'bank', p: t.p, n: t.pts, s: p.score });
+    if (!g.final && p.score >= g.rules.target) {
+      const others = [];
+      for (let k = 1; k < g.players.length; k++) {
+        const q = g.players[(t.p + k) % g.players.length];
+        if (!q.left) others.push(q.id);
+      }
+      g.final = { by: p.id, order: [p.id, ...others], queue: others };
+      note(g, { k: 'final', p: t.p });
+      if (others.length) { g.turn = freshTurn(seat(g, others[0]), now); return g; }
+      return finish(g);
+    }
+    pass(g, now);
+    return g;
+  }
+
+  function pass(g, now) {
+    const from = g.turn.p;
+    if (g.final) {
+      const id = g.players[from].id;
+      g.final.queue = g.final.queue.filter((x) => x !== id);
+      if (!g.final.queue.length) return finish(g);
+      g.turn = freshTurn(seat(g, g.final.queue[0]), now);
+      return g;
+    }
+    for (let k = 1; k <= g.players.length; k++) {
+      const i = (from + k) % g.players.length;
+      if (!g.players[i].left) { g.turn = freshTurn(i, now); return g; }
+    }
+    return finish(g);
+  }
+
+  function finish(g) {
+    g.status = 'over';
+    g.turn = null;
+    const order = g.final ? g.final.order : g.players.map((p) => p.id);
+    const inGame = active(g).sort((a, b) => b.score - a.score || order.indexOf(a.id) - order.indexOf(b.id));
+    g.winner = inGame.length ? inGame[0].id : null;
+    return g;
+  }
+
+  // Leave, or be taken out by the host. `by` is whoever asked for it.
+  function remove(g0, id, by, now) {
+    const i = seat(g0, id);
+    if (i < 0) no('gone', 'That player is not in this game.');
+    if (by !== id && by !== g0.host) no('host', 'Only the person who made the game can remove a player.');
+    if (g0.status === 'over') no('over', 'This game is over.');
+    if (g0.players[i].left) no('gone', 'That player already left.');
+    const g = begin(copy(g0), now);
+    if (g.status === 'lobby') {
+      g.players.splice(i, 1);
+      if (!g.players.length) g.status = 'gone';
+      else if (g.host === id) g.host = g.players[0].id;
+      return g;
+    }
+    const theirs = g.turn.p === i;
+    g.players[i].left = true;
+    note(g, { k: by === id ? 'left' : 'removed', p: i });
+    if (g.final) g.final.queue = g.final.queue.filter((x) => x !== id);
+    if (g.host === id) { const h = active(g)[0]; if (h) g.host = h.id; }
+    if (active(g).length < 2) { g.last = null; return finish(g); }
+    if (theirs) { g.last = null; pass(g, now); }
+    return g;
+  }
+
+  const canSkip = (g, by, now) => g.status === 'playing' && current(g).id !== by && seat(g, by) >= 0
+    && !g.players[seat(g, by)].left && now - g.turn.at >= OPEN_WAIT;
+
+  function skip(g0, by, now) {
+    if (!canSkip(g0, by, now)) no('wait', 'You can skip a turn once it has waited a full day.');
+    const g = begin(copy(g0), now);
+    note(g, { k: 'skip', p: g.turn.p });
+    g.last = null;
+    pass(g, now);
+    return g;
+  }
+
+  function rematch(g0, id, now, first = 0) {
+    if (g0.status !== 'over') no('playing', 'This game is not over yet.');
+    const who = active(g0);
+    if (!who.some((p) => p.id === id)) no('gone', 'You were not in this game at the end.');
+    if (who.length < 2) no('alone', 'You need at least two players.');
+    const g = create({ id: who.some((p) => p.id === g0.host) ? g0.host : who[0].id, name: 'x', target: g0.rules.target, open: g0.rules.open, dice: sizeOf(g0), now });
+    g.players = who.map((p) => newPlayer(p.id, p.name));
+    g.status = 'playing';
+    g.turn = freshTurn(first % who.length, now);
+    return g;
+  }
+
+  // Every move as plain data, so a page or a server can make it: { do: 'roll', pick: [0, 3] } and so on.
+  function apply(g, who, cmd, now, { die = fairDie, random = Math.random } = {}) {
+    switch (cmd && cmd.do) {
+      case 'join': return join(g, who, cmd.name, now);
+      case 'start': return start(g, who, now, cmd.first ?? Math.floor(random() * g.players.length));
+      case 'roll': return roll(g, who, cmd.pick || [], now, die);
+      case 'bank': return bank(g, who, cmd.pick || [], now);
+      case 'leave': return remove(g, who, who, now);
+      case 'remove': return remove(g, cmd.who, who, now);
+      case 'skip': return skip(g, who, now);
+      default: return no('move', 'That is not a move.');
+    }
+  }
+  // Joining and leaving are fine even if someone else moved a moment ago. Everything else is not.
+  const anyRev = (cmd) => ['join', 'leave', 'remove'].includes(cmd && cmd.do);
+
+  // Points the current player still needs to go in front, during the last round.
+  function toBeat(g) {
+    if (!g.final || g.status !== 'playing') return 0;
+    const me = current(g);
+    return Math.max(...active(g).filter((p) => p.id !== me.id).map((p) => p.score)) + 1 - me.score;
+  }
+
+  const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, describe, fairDie, cleanName, create, join, start, roll, bank,
+    bankBlock, remove, skip, canSkip, rematch, current, active, seat, toBeat };
+  root.Farkle = Farkle;
+  if (typeof module !== 'undefined') module.exports = Farkle;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

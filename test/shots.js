@@ -1,0 +1,13 @@
+const { site } = require('./site.js'), { browser } = require('./fake.js'), F = require('../page/engine.js');
+(async () => { const s = await site(), br = await browser(), out = process.argv[2];
+  const mk = async (w, h) => { const c = await br.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' }); return c.newPage(); };
+  const a = await mk(390, 720), b = await mk(390, 720);
+  await a.goto(s.url); await a.waitForTimeout(1200); console.log('font', await a.evaluate(() => document.fonts.check('20px "Bowlby One"') + ' ' + document.fonts.size)); await a.screenshot({ path: out + '/home.png', fullPage: true });
+  await a.click('#new'); await a.fill('#name', 'Tom'); await a.screenshot({ path: out + '/new.png' }); await a.click('#make'); await a.waitForSelector('#start'); const link = a.url();
+  await b.goto(link); await b.fill('#name', 'Grandma'); await b.screenshot({ path: out + '/join.png' }); await b.click('#join'); await b.waitForSelector('#leave'); await a.waitForSelector('#start:not(:disabled)'); await a.screenshot({ path: out + '/lobby.png' }); await a.click('#start'); await a.waitForSelector('#roll'); await a.screenshot({ path: out + '/turn.png' });
+  s.dice = [1, 5, 3, 4, 1]; await a.click('#roll'); await a.waitForSelector('#best'); await a.click('#d0'); await a.click('#d4'); await a.screenshot({ path: out + '/pick.png' });
+  s.dice = [5, 2, 3]; await a.click('#roll'); await a.waitForSelector('.kept'); await a.waitForSelector('#best'); await a.click('#d1'); s.dice = [2, 3]; await a.click('#roll'); await a.waitForSelector('text=Farkle!'); await a.screenshot({ path: out + '/farkle.png', fullPage: true });
+  await b.waitForSelector('#roll'); s.dice = [6, 6, 6, 6, 1]; await b.click('#roll'); await b.waitForSelector('#best'); await b.click('#best'); await b.click('#bank'); await b.waitForSelector('text=banked'); await b.waitForTimeout(100); await b.screenshot({ path: out + '/bank.png' });
+  await b.click('#fold-scores'); await b.screenshot({ path: out + '/scores.png', fullPage: true });
+  const w = await mk(1200, 800); await w.goto(s.url); await w.waitForTimeout(500); await w.screenshot({ path: out + '/wide.png' });
+  await br.close(); s.close(); })();
