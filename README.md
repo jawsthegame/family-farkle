@@ -37,7 +37,7 @@ You need 750 in one turn to get on the board (this can be turned off per game). 
 - `server/db.mjs`: the games in SQL.
 - `server/worker.mjs`: the Cloudflare part. One Durable Object holds every game.
 
-People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
+People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour, and the addresses are kept for about a day to count that. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
 `npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js`. Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.

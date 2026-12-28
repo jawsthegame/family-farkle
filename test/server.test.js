@@ -19,7 +19,8 @@ test('cleaning takes old games and games that never started, and leaves the rest
 
 test('one address can only make so many games in an hour, one person only so many at once', async () => {
   const s = await site(); for (let i = 0; i < 40; i++) s.core.create('p' + i, O, '1.2.3.4');
-  assert.throws(() => s.core.create('new', O, '1.2.3.4'), (e) => e.code === 'slow'); s.core.create('new', O, '5.6.7.8'); s.skew = 3600e3; s.core.create('new2', O, '1.2.3.4');
+  assert.throws(() => s.core.create('new', O, '1.2.3.4'), (e) => e.code === 'slow'); s.core.create('new', O, '5.6.7.8'); s.skew = 3600e3; s.core.create('new2', O, '1.2.3.4'); assert.equal(rows(s, 'makers'), 2); s.db.clean(s.core.cutoffs()); assert.equal(rows(s, 'makers'), 1);
+  const { address } = await import('../server/core.mjs'), at = (ip) => address(new Request('http://x', { headers: { 'cf-connecting-ip': ip } })); assert.equal(at('9.8.7.6'), '9.8.7.6'); assert.equal(at('2001:db8::1:1:1:1'), '2001:db8:0:0'); assert.equal(at('2001:db8::2:1:1:1'), '2001:db8:0:0'); assert.equal(at('2001:0db8:1:2:3:4:5:6'), '2001:db8:1:2'); assert.equal(at('::1'), '0:0:0:0');
   for (let i = 0; i < 40; i++) s.core.create('busy', O, 'x' + i); assert.throws(() => s.core.create('busy', O, 'y'), (e) => e.code === 'many');
   s.sql.exec('UPDATE total SET n = 20000'); assert.throws(() => s.core.create('late', O, 'z'), (e) => e.code === 'room'); s.close(); });
 

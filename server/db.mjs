@@ -8,6 +8,8 @@ export function createDb(run, together) {
   // How many games there are, kept as one number, because counting them would read every game each time.
   run('CREATE TABLE IF NOT EXISTS total (one INTEGER PRIMARY KEY, n INTEGER NOT NULL)');
   run('INSERT OR IGNORE INTO total (one, n) VALUES (1, 0)');
+  // New games per internet address this hour. Emptied by the daily clean.
+  run('CREATE TABLE IF NOT EXISTS makers (address TEXT PRIMARY KEY, hour INTEGER NOT NULL, n INTEGER NOT NULL)');
   const has = (id) => run('SELECT 1 FROM games WHERE id = ?', id).length > 0;
   const del = (id) => together(() => {
     if (!has(id)) return;
@@ -27,8 +29,14 @@ export function createDb(run, together) {
     del,
     gamesOf: (p) => run('SELECT g.id, g.game FROM seats s JOIN games g ON g.id = s.id WHERE s.person = ? ORDER BY g.updated DESC LIMIT 60', p).map((r) => ({ id: r.id, g: JSON.parse(r.game) })),
     count: () => run('SELECT n FROM total WHERE one = 1')[0].n,
+    tally: (address, hour) => together(() => {
+      const r = run('SELECT hour, n FROM makers WHERE address = ?', address)[0], n = r && r.hour === hour ? r.n + 1 : 1;
+      run('INSERT OR REPLACE INTO makers (address, hour, n) VALUES (?, ?, ?)', address, hour, n);
+      return n;
+    }),
     // Removes old games, a batch at a time. True if there may be more to do.
-    clean({ played, lobby }) {
+    clean({ played, lobby, hour }) {
+      run('DELETE FROM makers WHERE hour < ?', hour);
       const old = run('SELECT id FROM games WHERE updated < ? OR (lobby = 1 AND updated < ?) LIMIT ?', played, lobby, CLEAN_BATCH);
       for (const r of old) del(r.id);
       return old.length === CLEAN_BATCH;

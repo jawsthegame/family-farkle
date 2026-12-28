@@ -38,6 +38,8 @@ test("someone else's private link asks first, and saying no changes nothing", T,
   await b.click('#copy-me'); await b.waitForSelector('text=Copied'); assert.ok((await b.evaluate(() => navigator.clipboard.readText())).endsWith('#me-' + ben));
   await b.click('#me-no'); await b.waitForSelector('#g-' + id); assert.equal(await key(b), ben); assert.match(await b.locator('#g-' + id).innerText(), /Ann's turn/);
   await b.evaluate((k) => { location.hash = 'me-' + k; }, ann); await b.click('#me-yes'); await b.waitForSelector('#g-' + id); assert.equal(await key(b), ann); assert.match(await b.locator('#g-' + id).innerText(), /Your turn/);
+  // a yes whose answer got lost, then a no, leaves the phone as it was
+  await b.evaluate((k) => { location.hash = 'me-' + k; }, ben); await b.waitForSelector('text=Are you Ben?'); await b.route('**/api/me', async (r) => { await r.fetch(); await r.abort(); }, { times: 1 }); await b.click('#me-yes'); await b.waitForSelector('.msg.bad'); assert.equal(await key(b), ben); await b.click('#me-no'); await b.waitForSelector('#g-' + id); assert.equal(await key(b), ann);
   // your own link on your own phone asks nothing
   await a.evaluate((k) => { location.hash = 'me-' + k; }, ann); await a.waitForSelector('#g-' + id); assert.equal(await a.locator('#me-yes').count(), 0);
   for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });

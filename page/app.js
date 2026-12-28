@@ -158,7 +158,7 @@
     if (!online || ui.busy) return;
     ui.busy = true; say(''); render();
     try { go('game', await online.create({ name, ...rules })); }
-    catch (e) { ui.busy = false; fail(e); render(); }
+    catch (e) { ui.busy = false; fail(e); if (site && e?.code === 'unavailable') say('The answer got lost. Look under Games first, since the game may be there.', true); render(); }
   }
 
   async function again() {
@@ -252,18 +252,20 @@
   // Someone opened a private link. It might have been sent by mistake in place of an invite, so ask before becoming that person.
   function askWho() {
     const { key, name, games, lose } = ui.ask, who = name || 'the person who sent it', done = () => { ui.ask = null; go('home'); };
+    // A yes that seemed to fail may still have gone through, so a no then puts this phone back.
+    const no = async () => { if (ui.busy) return; if (ui.ask.tried) { ui.busy = true; render(); try { await online.takeSeat(myKey); } catch (e) { ui.busy = false; fail(e); return render(); } } done(); };
     const yes = async () => {
       if (ui.busy) return;
-      ui.busy = true; say(''); render();
+      ui.busy = ui.ask.tried = true; say(''); render();
       try { const d = await online.takeSeat(key); me = d.me; myKey = d.key; ui.games = null; ui.listed = ''; if (name) keep('name', name); done(); } catch (e) { ui.busy = false; fail(e); render(); }
     };
-    return [header(true), h('h2', { style: 'font-size:32px' }, name ? `Are you ${name}?` : 'Is this your own link?'),
+    return [header(false), h('h2', { style: 'font-size:32px' }, name ? `Are you ${name}?` : 'Is this your own link?'),
       h('p', null, `This link belongs to ${who}. It lets this phone play ${name ? name + "'s" : 'their'} ${games === 1 ? 'game' : 'games'} and take ${name ? name + "'s" : 'their'} turns.`),
       h('p', { class: 'plain' }, `If you are someone else, say no and ask ${who} for the invite from inside the game.`),
       lose > 0 && h('p', { class: 'plain' }, `This phone already has a place in ${lose} ${lose === 1 ? 'game' : 'games'} as you. If you say yes, it loses ${lose === 1 ? 'it' : 'them'}, unless you save your own link first.`),
       lose > 0 && copyBox('me', 'Copy my own link', location.origin + '/#me-' + myKey),
       ui.msg && h('p', { class: 'msg bad' }, ui.msg),
-      btn('me-no', 'No, keep this phone as it is', done, 'full', ui.busy), btn('me-yes', name ? `Yes, I'm ${name}` : 'Yes, this is my link', yes, 'alt full', ui.busy)];
+      btn('me-no', 'No, keep this phone as it is', no, 'full', ui.busy), btn('me-yes', name ? `Yes, I'm ${name}` : 'Yes, this is my link', yes, 'alt full', ui.busy)];
   }
 
   function home() {

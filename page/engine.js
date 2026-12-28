@@ -130,7 +130,10 @@
 
   // Names lose anything that can't be seen (blank letters, marks that turn text around), so nobody shows up nameless.
   const cut = (s, n) => { let out = ''; for (const c of s) { if (out.length + c.length > n) break; out += c; } return out; }; // never splits an emoji
-  const cleanName = (s) => cut(String(s || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u115f\u1160\u2800\u3164\uffa0]/gu, '').trim(), 16).trim();
+  function cleanName(s) {
+    const n = cut(String(s || '').replace(/\s+/g, ' ').replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u115f\u1160\u2800\u3164\uffa0]/gu, '').trim(), 16).trim();
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(n) ? n : '';
+  }
   const newPlayer = (id, name) => ({ id, name: cleanName(name) || 'Player', score: 0, farkles: 0, left: false });
 
   function create({ id, name, target = 10000, open = OPEN, dice = DICE, now }) {

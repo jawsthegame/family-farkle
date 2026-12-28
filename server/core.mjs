@@ -5,7 +5,7 @@ import '../page/engine.js';
 const F = globalThis.Farkle;
 
 const LETTERS = 'bcdfghjkmnpqrstvwxz';
-const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000, DAY = 24 * HOUR;
 export const KEEP_DAYS = 180;      // games nobody touched for this long are removed
 export const LOBBY_DAYS = 14;      // and games that never started, after this long
 const MAX_OPEN = 40;               // unfinished games one person can be in
@@ -24,16 +24,8 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) =>
 
 export function createCore(db, { now = Date.now, die, random } = {}) {
   const no = (code, message) => { throw new F.GameError(code, message); };
-  // Who made games in the last hour. Kept only while the server is awake, which it is for as long as someone keeps asking.
-  const made = new Map();
-  function tooMany(from) {
-    const t = now(), hour = Math.floor(t / 3600000), was = made.get(from);
-    if (!was && made.size > 5000) for (const [k, v] of made) if (v.hour !== hour) made.delete(k);
-    const n = was && was.hour === hour ? was.n : 0;
-    if (n >= PER_HOUR) return true;
-    made.set(from, { hour, n: n + 1 });
-    return false;
-  }
+  // Counts this try, so nobody gets past the limit by waiting for the server to fall asleep.
+  const tooMany = (from) => db.tally(from, Math.floor(now() / HOUR)) > PER_HOUR;
   const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
 
   return {
@@ -83,7 +75,7 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       if (next.status === 'gone') db.del(id); else db.put(id, next);
       return { g: next };
     },
-    cutoffs: () => ({ played: now() - KEEP_DAYS * DAY, lobby: now() - LOBBY_DAYS * DAY }),
+    cutoffs: () => ({ played: now() - KEEP_DAYS * DAY, lobby: now() - LOBBY_DAYS * DAY, hour: Math.floor(now() / HOUR) }),
   };
 }
 
@@ -102,9 +94,12 @@ async function small(req) {
   return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
 }
 // The internet address asking. Newer addresses (IPv6) come in blocks, so the first half stands for the whole home.
-function address(req) {
+export function address(req) {
   const ip = req.headers.get('cf-connecting-ip') || '';
-  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+  if (!ip.includes(':')) return ip;
+  const [a, b] = ip.split('::').map((x) => (x ? x.split(':') : [])); // '::' stands for a run of zeros
+  const all = b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return all.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(':');
 }
 
 // One request in, one answer out. Used by the Cloudflare Worker and by the tests.
