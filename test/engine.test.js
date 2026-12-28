@@ -91,6 +91,39 @@ test('sets cannot be built across throws', () => {
   assert.equal(g.players[0].score, 150);
 });
 
+const five = (s) => F.roll(game(2, { dice: 5, open: 750 }), 'a', [], 1, dice(s));
+const at = (g, s) => { const out = []; for (const c of s) out.push(g.turn.dice.findIndex((d, i) => d === +c && !g.turn.kept[i] && !out.includes(i))); return out; };
+
+test('holding dice for a straight', () => {
+  // 1, 2, 3, 4 held: a 5 makes it, for 750 in all and not on top of the 100
+  let g = five('12346'), h = F.roll(g, 'a', at(g, '1234'), 1, dice('5'));
+  assert.equal(h.turn.pts, 100); assert.deepEqual(h.turn.kept, [true, false, false, false, false]); assert.deepEqual(h.turn.held, [false, true, true, true, false]);
+  assert.deepEqual(F.bestChoice(h.turn).pick, [1, 2, 3, 4]); assert.equal(F.bank(h, 'a', [1, 2, 3, 4], 1).players[0].score, 750);
+  const hot = F.roll(h, 'a', [1, 2, 3, 4], 1, dice('12346')); assert.equal(hot.turn.pts, 750); assert.equal(hot.turn.hot, true); assert.ok(!hot.turn.kept.some(Boolean) && !hot.turn.held.some(Boolean));
+  // a 6 is a farkle, and so is one more of a number already held
+  for (const d of '6234') { h = F.roll(g, 'a', at(g, '1234'), 1, dice(d)); assert.equal(F.current(h).id, 'b'); assert.equal(h.last.k, 'farkle'); assert.equal(h.last.n, 100); }
+  // another 1 scores: keep it and let the held dice go, but it can't join the straight
+  h = F.roll(g, 'a', at(g, '1234'), 1, dice('1')); assert.throws(() => F.roll(h, 'a', [1, 2, 3, 4], 1), err('score'));
+  const k = F.roll(h, 'a', [4], 1, dice('555')); assert.equal(k.turn.pts, 200); assert.deepEqual(k.turn.dice, [1, 5, 5, 5, 1]);
+  // held dice still picked do not stop a bank, and score nothing
+  h = F.roll(game(2, { dice: 5, open: 0 }), 'a', [], 1, dice('12346')); h = F.roll(h, 'a', at(h, '1234'), 1, dice('1')); assert.equal(F.bank(h, 'a', [1, 2, 3, 4], 1).players[0].score, 200);
+  // either end finishes 2 to 5
+  g = five('23454'); for (const d of '16') assert.equal(F.judge(F.roll(g, 'a', [0, 1, 2, 3], 1, dice(d)).turn, [0, 1, 2, 4]).pts, 700);
+});
+
+test('what can and can not be held', () => {
+  let g = five('11234'); assert.throws(() => F.roll(g, 'a', at(g, '234'), 1), err('score')); assert.throws(() => F.roll(g, 'a', at(g, '112'), 1), err('score')); assert.deepEqual(F.judge(g.turn, at(g, '1234')).hold, [2, 3, 4]);
+  g = five('12636'); assert.throws(() => F.roll(g, 'a', at(g, '16'), 1), err('score')); assert.equal(F.judge(g.turn, at(g, '123')).pts, 100); assert.ok(!F.useful(g.turn).has(2));
+  g = five('33324'); assert.throws(() => F.roll(g, 'a', at(g, '324'), 1), err('score')); assert.deepEqual([...F.useful(g.turn)].sort(), [0, 1, 2]);
+  // 1 and 5 kept in one roll, the middle in the next: a straight with nothing held
+  g = five('15366'); let h = F.roll(g, 'a', at(g, '15'), 1, dice('234')); assert.equal(F.current(h).id, 'a'); assert.equal(F.bank(h, 'a', [2, 3, 4], 1).players[0].score, 750);
+  h = F.roll(g, 'a', at(g, '15'), 1, dice('236')); assert.equal(F.current(h).id, 'b');
+  // two dice to go: getting only one of them is still a farkle, and held dice never make three of a kind
+  g = five('53466'); h = F.roll(g, 'a', at(g, '534'), 1, dice('26')); assert.equal(F.judge(h.turn, [1, 2, 3, 4]).straight, true); h = F.roll(g, 'a', at(g, '534'), 1, dice('24')); assert.equal(F.current(h).id, 'b'); h = F.roll(g, 'a', at(g, '534'), 1, dice('33')); assert.equal(F.current(h).id, 'b');
+  // a turn saved before holding existed
+  g = five('15366'); delete g.turn.held; assert.equal(F.roll(g, 'a', [0], 1, dice('5366')).turn.pts, 100);
+});
+
 test('hot dice throws all six again and keeps the points', () => {
   let g = F.roll(game(), 'a', [], 1, dice('123456'));
   g = F.roll(g, 'a', [0, 1, 2, 3, 4, 5], 1, dice('122346'));
@@ -160,7 +193,7 @@ test('skip only after a day; join rules; rematch', () => {
 });
 
 test('250 random games all end properly, moves never change their input', () => {
-  let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, die = () => 1 + Math.floor(rnd() * 6);
+  let held = 0, seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, die = () => 1 + Math.floor(rnd() * 6);
   for (let n = 0; n < 250; n++) {
     const size = 2 + n % 7; let g = game(size, { target: n % 2 ? 5000 : 10000, open: n % 3 ? 750 : 0, dice: n % 5 ? 5 : 6 }), steps = 0, finals = {}, now = 1;
     while (g.status === 'playing') {
@@ -170,8 +203,9 @@ test('250 random games all end properly, moves never change their input', () => 
       if (g.final && !t.dice) finals[id] = (finals[id] || 0) + 1;
       let h;
       if (!t.dice) h = F.roll(g, id, [], now, die);
-      else { const o = F.keeps(t.dice, t.dice.map((_, i) => i).filter((i) => !t.kept[i])); assert.ok(o.length, 'never stuck');
-        const k = o[Math.floor(rnd() * o.length)]; const can = !F.bankBlock(g, t.pts + k.pts);
+      else { const o = F.choices(t); assert.ok(o.length, 'never stuck');
+        let k = o[Math.floor(rnd() * o.length)]; const can = !F.bankBlock(g, t.pts + k.pts), more = [...F.useful(t)].filter((i) => !k.pick.includes(i) && rnd() < 0.6);
+        if (more.length && !F.judge(t, [...k.pick, ...more]).why) { held++; k = { pick: [...k.pick, ...more] }; }
         h = can && rnd() < 0.5 ? F.bank(g, id, k.pick, now) : F.roll(g, id, k.pick, now, die); }
       assert.equal(JSON.stringify(g), was); assert.equal(h.rev, g.rev + 1); g = h;
     }
@@ -180,11 +214,22 @@ test('250 random games all end properly, moves never change their input', () => 
     for (const v of Object.values(finals)) assert.equal(v, 1);
     assert.ok(JSON.stringify(g).length < 8000);
   }
+  assert.ok(held > 500, 'held ' + held);
 });
 
 test('names that can not be seen are not names, and emoji stay whole', () => {
   for (const n of ['\u200b\u200b', '\u3164', '\u202e', ' \n ', '\u2800', '\ufe0f', '\u034f', '\u17b4', '\u200d', null, '\ud83d']) assert.equal(F.cleanName(n), '', JSON.stringify(n));
   assert.equal(F.cleanName('  Aunt\n Jo \u202e'), 'Aunt Jo'); assert.equal(F.cleanName('José'), 'José'); assert.equal(F.cleanName('👨‍👩‍👧'), '👨‍👩‍👧'); assert.equal(F.cleanName('a'.repeat(15) + '🎲'), 'a'.repeat(15)); assert.equal(F.cleanName('🎲'.repeat(9)), '🎲'.repeat(8));
+});
+
+test('every farkle gets a line, the same one each time, and no line repeats until its list runs out', () => {
+  const P = require('../page/puns.js'), g = (farkles, last) => ({ created: 1.7e12, players: [{ name: 'Mo $& {p}', farkles }, { name: 'B', farkles: 0 }], last: { k: 'farkle', p: 0, n: 100, held: null, ...last } });
+  for (const [last, list] of [[{}, P.ANY], [{ n: 0 }, [...P.NOTHING, ...P.ANY]], [{ n: 1250 }, P.LOTS], [{ held: [false, true, false, false, false] }, P.STRAIGHT]]) {
+    const said = list.map((_, i) => P.pun(g(i, last))); assert.equal(new Set(said).size, list.length); assert.equal(P.pun(g(3, last)), said[3]);
+    for (const s of said) { assert.ok(s.includes('Mo $& {p}'), s); assert.ok(!/\u2014|undefined/.test(s), s); assert.ok(s.length < 110, s); }
+    if (list === P.LOTS) assert.ok(said.every((s) => s.includes('1,250')));
+  }
+  assert.equal(P.pun({ last: null }), ''); assert.equal(P.pun({ last: { k: 'bank' } }), '');
 });
 
 test('the dice are fair', () => { const c = [0,0,0,0,0,0,0], N = 120000; for (let i = 0; i < N; i++) c[F.fairDie()]++;

@@ -88,10 +88,10 @@ test('two people joining in the same moment both get a seat; leaving hands the g
 
 test('leaving mid game, farkle, hot dice, opening rule and the last round on screen', T, async () => {
   const { w, ps, id, game } = await setup(3); const [a, b, c] = ps;
-  await X.rig(a, '12345' + '12346'); await a.click('#roll'); await a.waitForSelector('#best'); await a.click('#best'); assert.equal(await a.locator('#roll').innerText(), 'Roll all five');
+  await X.rig(a, '12345' + '12346'); await a.click('#roll'); await a.waitForSelector('#best'); await a.click('#best'); assert.equal(await a.locator('#roll').innerText(), '…and rolling!');
   await a.click('#roll'); await a.waitForFunction(() => /Hot dice/.test(document.querySelector('#stamp')?.textContent)); await a.click('#d0'); assert.equal(await a.locator('#bank').innerText(), 'Bank 850');
   await a.click('#bank'); await b.waitForSelector('#roll'); assert.match(await b.locator('#stamp').innerText(), /Ann banked 850/);
-  await X.rig(b, '11234' + '234'); await b.click('#roll'); await b.waitForSelector('#best', { timeout: 9000 }); await b.click('#d2', { timeout: 300 }).catch(() => {}); 
+  await X.rig(b, '11634' + '234'); await b.click('#roll'); await b.waitForSelector('#best', { timeout: 9000 }); await b.click('#d2', { timeout: 300 }).catch(() => {}); 
   assert.equal(await b.locator('#d2').isDisabled(), true); await b.click('#d0'); assert.match(await msg(b), /need 750/); assert.equal(await b.locator('#bank').isDisabled(), true);
   await b.click('#d1'); await b.click('#roll'); await b.waitForFunction(() => /Farkle! You lost 200/.test(document.querySelector('#stamp')?.textContent)); await c.waitForSelector('#roll'); assert.match(await c.locator('#stamp').innerText(), /Farkle! Ben lost 200/);
   await c.click('#fold-more'); await c.click('#leave'); await c.click('#leave'); await a.waitForSelector('#roll', { timeout: 12000 }); assert.match(await a.locator('.scores .left').innerText(), /Cy/);

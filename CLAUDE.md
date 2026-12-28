@@ -3,7 +3,9 @@
 Read README.md first. The scoring is the family's own, in the owner's words (Dec 27, 2026):
 "1 is 100, 4 1s is 1000, 5 1s is 10000 and so on", "five dice", "750 to get on the board", "3 2s is 200, 4 is 400, 5 is 2000",
 "Straight is 750, full house is 1000. Also a one and two pair on a full roll is 300, a five and two pair is 250".
-Our own guesses, not confirmed: three 1s are 300, and 3s to 6s follow the pattern of the 2s.
+Dec 28, 2026: "I should be able to hold dice for a straight", and holding 1, 2, 3, 4 and rolling a 6: "Yes, it's a farkle".
+"Pun-based commentary should be generated when farkling. It can be a bit aggressive." (`page/puns.js`, written lines, so it costs nothing and works offline). "When all dice can be scored and you can roll again, it should say '…and rolling!' on the roll button".
+Our own guesses, not confirmed: three 1s are 300, 3s to 6s follow the pattern of the 2s, each roll needs a new die that scores beside any held ones, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
 - Rules go in `page/engine.js` only. The page, the server and the score card all read from it.
 - No build step and no libraries in the page. Players have no accounts and must be able to join from a link.

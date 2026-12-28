@@ -52,6 +52,21 @@ test('a request that never comes back does not freeze the page; a deleted next g
   s.db.del(next); await a.waitForSelector('text=This game is gone'); await a.evaluate((i) => { location.hash = 'game-' + i; }, id); await a.click('#again'); await a.waitForFunction(() => !document.querySelector('#again') && document.querySelector('.tray')); assert.notEqual(g().next, next);
   for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
 
+test('holding dice for a straight on the screen', T, async () => {
+  const s = await site(), { ps: [a, b], g } = await table(s, 2), tap = async (p, ...n) => { for (const i of n) await p.click('#d' + i); }, msg = (p) => p.locator('#msg').innerText();
+  s.dice = [1, 2, 3, 4, 6]; await a.click('#roll'); await a.waitForSelector('#best'); assert.equal(await a.locator('#d4').isDisabled(), true);
+  await tap(a, 1); assert.match(await msg(a), /one that scores beside it/); assert.equal(await a.locator('#roll').isDisabled(), true);
+  await tap(a, 0, 2, 3); assert.match(await msg(a), /holding 2, 3 and 4 for a straight/); assert.equal(await a.locator('#roll').innerText(), 'Roll 1 die'); assert.equal(await a.locator('#turnpts').innerText(), '100');
+  s.dice = [5]; await a.click('#roll'); await a.waitForSelector('text=Pick the straight'); assert.match(await a.locator('#d2').getAttribute('aria-label'), /held for a straight/); assert.equal(await a.locator('.die.held').count(), 3);
+  await b.waitForFunction(() => document.querySelectorAll('.die.held').length === 3, null, { timeout: 9000 });
+  await a.reload(); await a.waitForSelector('text=Pick the straight'); assert.equal(await a.locator('.die.held').count(), 3);
+  await tap(a, 4); assert.equal(await a.locator('#turnpts').innerText(), '750'); assert.equal(await a.locator('#roll').innerText(), '…and rolling!'); await a.click('#bank'); await b.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().players[0].score, 750);
+  // Ben holds, gets another 1, lets the held dice go, then holds again and misses
+  s.dice = [1, 2, 3, 4, 6]; await b.click('#roll'); await b.waitForSelector('#best'); await tap(b, 0, 1, 2, 3); s.dice = [1]; await b.click('#roll'); await b.waitForSelector('.die.held'); await b.waitForSelector('#best'); await tap(b, 4); assert.match(await msg(b), /let them go/); assert.equal(await b.locator('#roll').isDisabled(), true);
+  await tap(b, 1, 2, 3); assert.equal(await b.locator('#roll').innerText(), 'Roll 3 dice'); s.dice = [6, 6, 2]; await b.click('#roll'); await a.waitForSelector('#roll', { timeout: 9000 }); assert.equal(g().last.n, 200); assert.equal(g().players[1].score, 0);
+  const pun = await a.locator('#pun').innerText(); assert.ok(pun.includes('Ben'), pun); assert.equal(await b.locator('#pun').innerText(), pun);
+  for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
+
 test('a dropped connection after the roll was saved shows the saved dice, not new ones', T, async () => {
   const s = await site(), { ps: [a], g } = await table(s, 2); s.dice = [1, 1, 3, 4, 6]; s.drop = 1; await a.click('#roll'); await a.waitForSelector('#best', { timeout: 9000 });
   assert.deepEqual(g().turn.dice, [1, 1, 3, 4, 6]); assert.equal(g().turn.rolls, 1); assert.match(await a.locator('#d0').getAttribute('aria-label'), /^1/); assert.deepEqual(a.errors, []); s.close(); });

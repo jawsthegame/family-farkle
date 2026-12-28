@@ -25,6 +25,8 @@ Change the points in `SCORES` at the top of `page/engine.js`. The game, the serv
 | Straight, 1 to 5 or 2 to 6 | 750 |
 | Full house (three of one, two of another) | 1,000 |
 
+Dice only combine when they come from one roll, except for a straight. Beside a die that scores, a player can hold others for a straight and roll the rest. A roll that scores nothing and doesn't finish the straight is a farkle. A finished straight is 750 for all five dice, in place of any 1 or 5 already counted.
+
 You need 750 in one turn to get on the board (this can be turned off per game). When someone banks the target (10,000 or 5,000), everyone else gets one last turn. A tie goes to whoever got there first. Someone who leaves can't win, even if they set the score to beat.
 
 `DICE` and `OPEN` in the same file set the number of dice and the points to open. The rules also work with six dice, which adds three pairs, four of a kind and a pair, and two triplets.
@@ -32,6 +34,7 @@ You need 750 in one turn to get on the board (this can be turned off per game). 
 ## How it is built
 - `page/engine.js`: the rules. No screen and no storage. The server uses the same file.
 - `page/store.js`: where games are kept (this site's server, a claude.ai page, or this phone).
+- `page/puns.js`: what the game says when someone farkles. Lines are easy to add or drop.
 - `page/app.js`, `page/index.html`: the screens.
 - `server/core.mjs`: who is asking, whose turn it is, and the dice. The dice are rolled here, so a page can't pick them.
 - `server/db.mjs`: the games in SQL.
