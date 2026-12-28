@@ -15,6 +15,7 @@
   const ui = {
     view: 'home', id: null, game: null, sel: [], net: 'wait', readOnly: false, games: null, late: false,
     busy: false, shake: false, msg: '', bad: false, sure: '', open: {}, drawn: 0, fresh: 0, copied: '',
+    ask: null,
     form: { mode: 'own', names: ['', ''], target: 10000, open: F.OPEN },
   };
   let stopWatch = null, stopList = null;
@@ -57,7 +58,7 @@
 
   function go(view, id = null) {
     stopWatch?.(); stopList?.(); stopWatch = stopList = null;
-    Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '' });
+    Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false });
     const want = view === 'game' ? (id === 'phone' ? 'one-phone' : 'game-' + id) : view === 'new' ? 'new-game' : 'games';
     if (location.hash.slice(1) !== want && !(want === 'games' && !location.hash)) { try { location.hash = want; } catch { /* the page still works */ } }
     if (view === 'game') open(id);
@@ -248,7 +249,25 @@
     return h('li', null, h('button', { type: 'button', class: cls, id: 'g-' + id, onclick: () => go('game', id) }, h('b', null, title), h('span', null, sub), h('i', null, side)));
   }
 
+  // Someone opened a private link. It might have been sent by mistake in place of an invite, so ask before becoming that person.
+  function askWho() {
+    const { key, name, games, lose } = ui.ask, who = name || 'the person who sent it', done = () => { ui.ask = null; go('home'); };
+    const yes = async () => {
+      if (ui.busy) return;
+      ui.busy = true; say(''); render();
+      try { const d = await online.takeSeat(key); me = d.me; myKey = d.key; ui.games = null; ui.listed = ''; if (name) keep('name', name); done(); } catch (e) { ui.busy = false; fail(e); render(); }
+    };
+    return [header(true), h('h2', { style: 'font-size:32px' }, name ? `Are you ${name}?` : 'Is this your own link?'),
+      h('p', null, `This link belongs to ${who}. It lets this phone play ${name ? name + "'s" : 'their'} ${games === 1 ? 'game' : 'games'} and take ${name ? name + "'s" : 'their'} turns.`),
+      h('p', { class: 'plain' }, `If you are someone else, say no and ask ${who} for the invite from inside the game.`),
+      lose > 0 && h('p', { class: 'plain' }, `This phone already has a place in ${lose} ${lose === 1 ? 'game' : 'games'} as you. If you say yes, it loses ${lose === 1 ? 'it' : 'them'}, unless you save your own link first.`),
+      lose > 0 && copyBox('me', 'Copy my own link', location.origin + '/#me-' + myKey),
+      ui.msg && h('p', { class: 'msg bad' }, ui.msg),
+      btn('me-no', 'No, keep this phone as it is', done, 'full', ui.busy), btn('me-yes', name ? `Yes, I'm ${name}` : 'Yes, this is my link', yes, 'alt full', ui.busy)];
+  }
+
   function home() {
+    if (ui.ask) return askWho();
     const out = [], local = phone.read(), games = ui.games || [];
     const inIt = (g) => g.players.some((p) => p.id === me && !p.left);
     const group = (title, rows) => rows.length && h('section', null, h('h2', null, title), h('ul', { class: 'games' }, rows.map(gameRow)));
@@ -375,6 +394,7 @@
       !my && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
+      !inIt && site && h('p', { class: 'plain' }, 'You are watching this game. If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.'),
       extras(g, inIt)];
   }
 
@@ -396,7 +416,7 @@
     return [h('h1', { style: 'font-size:clamp(34px,10vw,52px);text-align:center;overflow-wrap:anywhere' }, w ? (w.id === me && !one ? 'You won!' : `${w.name} won!`) : 'Game over'),
       scoreboard(g), g.last && tray(g, false),
       h('p', { class: 'msg' + (ui.bad ? ' bad' : ''), id: 'msg' }, ui.msg),
-      inIt && F.active(g).length > 1 && !ui.readOnly && btn('again', g.next ? 'Go to the next game' : 'Play again', () => (g.next ? go('game', g.next) : again()), 'full', ui.busy),
+      inIt && F.active(g).length > 1 && !ui.readOnly && btn('again', g.next ? 'Go to the next game' : 'Play again', again, 'full', ui.busy),
       btn('home', 'Back to games', () => go('home'), 'alt full'),
       extras(g, inIt),
       !one && g.host === me && sureBtn('delete', 'Delete this game', 'Tap again to delete', drop)];
@@ -450,9 +470,13 @@
   }
   async function connectSite() {
     const s = S.siteStore(), moved = /^me-([0-9a-f]{32})$/.exec(cameWith);
-    let d;
-    if (moved) { history.replaceState(null, '', location.pathname + '#games'); d = await s.takeSeat(moved[1]); }
-    for (let n = 0; !d; n++) { try { d = await s.hello(); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 1500)); } }
+    const keepTrying = async (ask) => { for (let n = 0; ; n++) { try { return await ask(); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 1500)); } } };
+    if (moved) history.replaceState(null, '', location.pathname + '#games');
+    const d = await keepTrying(s.hello);
+    if (moved && moved[1] !== d.key) {
+      const who = await keepTrying(() => s.look(moved[1])), mine = await keepTrying(s.mine);
+      ui.ask = { key: moved[1], ...who, lose: mine.length };
+    }
     me = d.me; myKey = d.key; online = s;
   }
   async function connectClaude() {

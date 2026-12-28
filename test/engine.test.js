@@ -182,5 +182,10 @@ test('250 random games all end properly, moves never change their input', () => 
   }
 });
 
+test('names that can not be seen are not names, and emoji stay whole', () => {
+  for (const n of ['\u200b\u200b', '\u3164', '\u202e', ' \n ', '\u2800', null, '\ud83d']) assert.equal(F.cleanName(n), '', JSON.stringify(n));
+  assert.equal(F.cleanName('  Aunt\n Jo \u202e'), 'Aunt Jo'); assert.equal(F.cleanName('José'), 'José'); assert.equal(F.cleanName('a'.repeat(15) + '🎲'), 'a'.repeat(15)); assert.equal(F.cleanName('🎲'.repeat(9)), '🎲'.repeat(8));
+});
+
 test('the dice are fair', () => { const c = [0,0,0,0,0,0,0], N = 120000; for (let i = 0; i < N; i++) c[F.fairDie()]++;
   const chi = c.slice(1).reduce((s, x) => s + (x - N / 6) ** 2 / (N / 6), 0); assert.ok(chi < 25, 'chi ' + chi); });

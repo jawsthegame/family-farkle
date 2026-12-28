@@ -7,8 +7,11 @@ const F = globalThis.Farkle;
 const LETTERS = 'bcdfghjkmnpqrstvwxz';
 const DAY = 24 * 3600 * 1000;
 export const KEEP_DAYS = 180;      // games nobody touched for this long are removed
+export const LOBBY_DAYS = 14;      // and games that never started, after this long
 const MAX_OPEN = 40;               // unfinished games one person can be in
 const MAX_GAMES = 20000;
+const PER_HOUR = 40;               // new games from one internet address in an hour, so nobody can fill the place up
+const MAX_BODY = 2000;             // bytes in one request
 
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 export const isKey = (k) => typeof k === 'string' && /^[0-9a-f]{32}$/.test(k);
@@ -21,6 +24,16 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) =>
 
 export function createCore(db, { now = Date.now, die, random } = {}) {
   const no = (code, message) => { throw new F.GameError(code, message); };
+  // Who made games in the last hour. Kept only while the server is awake, which it is for as long as someone keeps asking.
+  const made = new Map();
+  function tooMany(from) {
+    const t = now(), hour = Math.floor(t / 3600000), was = made.get(from);
+    if (!was && made.size > 5000) for (const [k, v] of made) if (v.hour !== hour) made.delete(k);
+    const n = was && was.hour === hour ? was.n : 0;
+    if (n >= PER_HOUR) return true;
+    made.set(from, { hour, n: n + 1 });
+    return false;
+  }
   const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
 
   return {
@@ -31,11 +44,18 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       return g.rev === rev ? { same: true } : { g };
     },
 
-    create(me, { name, target, open }) {
+    // Whose private link this is, so a page can ask before it becomes that person.
+    look(person) {
+      const mine = db.gamesOf(person), g = mine[0] && mine[0].g;
+      return { name: g ? g.players.find((p) => p.id === person).name : '', games: mine.length };
+    },
+
+    create(me, { name, target, open }, from = '') {
       if (![5000, 10000].includes(target) || ![0, F.OPEN].includes(open)) no('rules', 'Those rules are not on offer.');
       if (!F.cleanName(name)) no('name', 'Type your name first.');
       if (db.gamesOf(me).filter((x) => x.g.status !== 'over').length >= MAX_OPEN) no('many', 'You have a lot of games going. Finish or leave one first.');
       if (db.count() >= MAX_GAMES) no('room', 'There is no room for another game right now.');
+      if (tooMany(from)) no('slow', 'That is a lot of new games. Try again in an hour.');
       const id = newId();
       db.put(id, F.create({ id: me, name, target, open, now: now() }));
       return { id };
@@ -63,11 +83,29 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       if (next.status === 'gone') db.del(id); else db.put(id, next);
       return { g: next };
     },
-    cutoff: () => now() - KEEP_DAYS * DAY,
+    cutoffs: () => ({ played: now() - KEEP_DAYS * DAY, lobby: now() - LOBBY_DAYS * DAY }),
   };
 }
 
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra } });
+
+// Reads a small body, and stops as soon as it turns out to be a big one.
+async function small(req) {
+  const from = req.body && req.body.getReader(), parts = [];
+  for (let n = 0; from;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    n += value.length;
+    if (n > MAX_BODY) { from.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+}
+// The internet address asking. Newer addresses (IPv6) come in blocks, so the first half stands for the whole home.
+function address(req) {
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+}
 
 // One request in, one answer out. Used by the Cloudflare Worker and by the tests.
 export async function handle(req, core) {
@@ -81,8 +119,8 @@ export async function handle(req, core) {
       const from = req.headers.get('origin');
       if (from && from.replace(/^https?:\/\//, '') !== url.host) return json({ code: 'origin', message: 'That came from another site.' }, 403);
       if (!/^application\/json/.test(req.headers.get('content-type') || '')) return json({ code: 'type', message: 'Not understood.' }, 415);
-      const text = await req.text();
-      if (text.length > 2000) return json({ code: 'size', message: 'Too long.' }, 413);
+      const text = await small(req);
+      if (text === null) return json({ code: 'size', message: 'Too long.' }, 413);
       try { body = JSON.parse(text); } catch { /* below */ }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ code: 'body', message: 'Not understood.' }, 400);
     } else if (req.method !== 'GET') return json({ code: 'method', message: 'Not allowed.' }, 405);
@@ -90,6 +128,7 @@ export async function handle(req, core) {
     if (path[0] === 'me' && path.length === 1) {
       if (body) { // moving to another phone with your own private link
         if (!isKey(body.key)) return json({ code: 'key', message: 'That link does not work.' }, 400);
+        if (body.look) return json(core.look(await personOf(body.key)));
         key = body.key;
       }
       key = key || newKey();
@@ -100,7 +139,7 @@ export async function handle(req, core) {
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
       const me = await personOf(key);
       if (path.length === 2) return json(core.act(me, path[1], body));
-      return json(body ? core.create(me, body) : core.list(me));
+      return json(body ? core.create(me, body, address(req)) : core.list(me));
     }
     return json({ code: 'path', message: 'Nothing here.' }, 404);
   } catch (e) {

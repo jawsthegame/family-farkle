@@ -15,9 +15,9 @@ test('join by link with no account; family scoring; reload; other phone; someone
   await a.reload(); await a.waitForSelector('#best'); assert.equal(await dice(a), was); assert.equal(JSON.stringify(g()), saved);
   // same person, second phone, with their own link
   await a.click('#back'); await a.click('#fold-move'); await a.click('#copy-me'); await a.waitForSelector('text=Copied'); const mine = await a.evaluate(() => navigator.clipboard.readText()); assert.match(mine, /#me-[0-9a-f]{32}$/);
-  const a2 = await phone(br, mine); await a2.waitForSelector('#g-' + id); assert.ok(!a2.url().includes('me-')); await a2.click('#g-' + id); await a2.waitForSelector('#best'); await a2.click('#best'); assert.equal(await a2.locator('#bank').isDisabled(), true); s.dice = [6]; await a2.click('#roll'); await b.waitForSelector('#roll', { timeout: 8000 }); assert.equal(g().players[0].score, 0); assert.match(await b.locator('#stamp').innerText(), /Ann lost 400/);
+  const a2 = await phone(br, mine); await a2.waitForSelector('text=Are you Ann?'); await a2.click('#me-yes'); await a2.waitForSelector('#g-' + id); assert.ok(!a2.url().includes('me-')); await a2.click('#g-' + id); await a2.waitForSelector('#best'); await a2.click('#best'); assert.equal(await a2.locator('#bank').isDisabled(), true); s.dice = [6]; await a2.click('#roll'); await b.waitForSelector('#roll', { timeout: 8000 }); assert.equal(g().players[0].score, 0); assert.match(await b.locator('#stamp').innerText(), /Ann lost 400/);
   // a stranger with the link can watch, not play
-  const c = await phone(br, link); await c.waitForSelector('.tray'); assert.equal(await c.locator('#roll').count(), 0); assert.equal((await send(c, 'games/' + id, { do: 'roll', rev: g().rev }))[1].code, 'turn'); assert.deepEqual((await send(c, 'games'))[1].games, []);
+  const c = await phone(br, link); await c.waitForSelector('.tray'); await c.waitForSelector('text=You are watching this game'); assert.equal(await c.locator('#roll').count(), 0); assert.equal((await send(c, 'games/' + id, { do: 'roll', rev: g().rev }))[1].code, 'turn'); assert.deepEqual((await send(c, 'games'))[1].games, []);
   assert.ok(!JSON.stringify(g()).includes(mine.split('me-')[1]), 'nobody else sees the key');
   for (const p of [a, a2, b, c]) assert.deepEqual(p.errors, []); s.close(); });
 
@@ -30,6 +30,25 @@ test('the server refuses cheating and nonsense', T, async () => {
   assert.equal((await send(a, 'games', '{"x":'))[0], 400); assert.equal((await send(a, 'games', '[]'))[0], 400); assert.equal((await send(a, 'games', 'x'.repeat(3000)))[0], 413); assert.equal((await send(a, 'games', { name: 'A', target: 1, open: 0 }))[1].code, 'rules'); assert.equal((await send(a, 'games', {}, { 'content-type': 'text/plain' }))[0], 415); assert.equal((await send(a, 'games/nosuchgame'))[0], 404); assert.equal((await send(a, 'me', { key: 'zz' }))[0], 400);
   const x = await fetch(s.url + 'api/games', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' }); assert.equal(x.status, 403); assert.equal((await fetch(s.url + 'api/games', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'null' }, body: '{}' })).status, 403); assert.equal((await fetch(s.url + 'api/games')).status, 401);
   s.skew = 25 * 3600e3; assert.equal((await send(b, 'games/' + id, { do: 'skip', rev: r() }))[0], 200); s.close(); });
+
+test("someone else's private link asks first, and saying no changes nothing", T, async () => {
+  const s = await site(), { ps: [a, b], id } = await table(s, 2), key = (p) => p.context().cookies().then((c) => c.find((x) => x.name === 'farkle').value);
+  const ann = await key(a), ben = await key(b);
+  await b.evaluate((k) => { location.hash = 'me-' + k; }, ann); await b.waitForSelector('text=Are you Ann?'); await b.waitForSelector('text=already has a place in 1 game'); assert.equal(await key(b), ben);
+  await b.click('#copy-me'); await b.waitForSelector('text=Copied'); assert.ok((await b.evaluate(() => navigator.clipboard.readText())).endsWith('#me-' + ben));
+  await b.click('#me-no'); await b.waitForSelector('#g-' + id); assert.equal(await key(b), ben); assert.match(await b.locator('#g-' + id).innerText(), /Ann's turn/);
+  await b.evaluate((k) => { location.hash = 'me-' + k; }, ann); await b.click('#me-yes'); await b.waitForSelector('#g-' + id); assert.equal(await key(b), ann); assert.match(await b.locator('#g-' + id).innerText(), /Your turn/);
+  // your own link on your own phone asks nothing
+  await a.evaluate((k) => { location.hash = 'me-' + k; }, ann); await a.waitForSelector('#g-' + id); assert.equal(await a.locator('#me-yes').count(), 0);
+  for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
+
+test('a request that never comes back does not freeze the page; a deleted next game is made again', T, async () => {
+  const s = await site(), { ps: [a, b], id, g } = await table(s, 2); let held = 0;
+  await b.route('**/api/games/' + id + '*', (r) => (held++ ? r.continue() : undefined)); await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await b.waitForTimeout(3000); assert.ok(held);
+  const over = { ...g(), status: 'over', turn: null, winner: g().players[0].id, rev: g().rev + 1 }; s.db.put(id, over); await b.waitForSelector('#again', { timeout: 20000 });
+  await a.waitForSelector('#again', { timeout: 20000 }); await a.click('#again'); await a.waitForSelector('.tray >> visible=true'); await a.waitForFunction(() => !document.querySelector('#again')); const next = g().next; assert.ok(next);
+  s.db.del(next); await a.waitForSelector('text=This game is gone'); await a.evaluate((i) => { location.hash = 'game-' + i; }, id); await a.click('#again'); await a.waitForFunction(() => !document.querySelector('#again') && document.querySelector('.tray')); assert.notEqual(g().next, next);
+  for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
 
 test('a dropped connection after the roll was saved shows the saved dice, not new ones', T, async () => {
   const s = await site(), { ps: [a], g } = await table(s, 2); s.dice = [1, 1, 3, 4, 6]; s.drop = 1; await a.click('#roll'); await a.waitForSelector('#best', { timeout: 9000 });

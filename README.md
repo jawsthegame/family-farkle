@@ -25,7 +25,7 @@ Change the points in `SCORES` at the top of `page/engine.js`. The game, the serv
 | Straight, 1 to 5 or 2 to 6 | 750 |
 | Full house (three of one, two of another) | 1,000 |
 
-You need 750 in one turn to get on the board (this can be turned off per game). When someone banks the target (10,000 or 5,000), everyone else gets one last turn. A tie goes to whoever got there first.
+You need 750 in one turn to get on the board (this can be turned off per game). When someone banks the target (10,000 or 5,000), everyone else gets one last turn. A tie goes to whoever got there first. Someone who leaves can't win, even if they set the score to beat.
 
 `DICE` and `OPEN` in the same file set the number of dice and the points to open. The rules also work with six dice, which adds three pairs, four of a kind and a pair, and two triplets.
 
@@ -34,9 +34,10 @@ You need 750 in one turn to get on the board (this can be turned off per game). 
 - `page/store.js`: where games are kept (this site's server, a claude.ai page, or this phone).
 - `page/app.js`, `page/index.html`: the screens.
 - `server/core.mjs`: who is asking, whose turn it is, and the dice. The dice are rolled here, so a page can't pick them.
+- `server/db.mjs`: the games in SQL.
 - `server/worker.mjs`: the Cloudflare part. One Durable Object holds every game.
 
-People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over. Anyone with a game's link can watch it. Games nobody touches for 180 days are removed.
+People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
-`npm test` checks the rules. The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js`. Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
+`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js`. Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.

@@ -64,7 +64,7 @@
       async rematch(id) {
         let next;
         await locked(id, async (g) => {
-          if (g.next) { next = g.next; return g; }
+          if (g.next && (await ref(g.next).get()).exists) { next = g.next; return g; }
           const fresh = F.rematch(g, me, Date.now(), Math.floor(Math.random() * F.active(g).length));
           next = newId();
           await ref(next).set(fresh);
@@ -119,7 +119,8 @@
     async function call(path, body) {
       let r, d;
       try {
-        r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+        const signal = AbortSignal.timeout?.(8000); // a phone that slept can leave a request hanging for good
+        r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal } : { cache: 'no-store', signal });
         d = await r.json();
       } catch { throw { code: 'unavailable' }; }
       if (r.ok) return d;
@@ -144,6 +145,8 @@
       kind: 'site',
       hello: () => call('me'),
       takeSeat: (key) => call('me', { key }),
+      look: (key) => call('me', { key, look: true }), // whose link it is, without becoming them
+      mine: async () => (await call('games')).games,
       async create(o) { return (await call('games', o)).id; },
       async move(id, rev, who, cmd) { return (await call('games/' + id, { ...cmd, rev })).g; },
       async rematch(id) { return (await call('games/' + id, { do: 'again' })).id; },
