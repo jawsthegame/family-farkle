@@ -96,6 +96,48 @@
     return keeps(dice, free).sort((a, b) => b.pts - a.pts || all(a) - all(b))[0] || null;
   }
 
+  // ---- holding dice for a straight -------------------------------------------
+  // A turn's dice are kept (they scored, and stay put), held (set aside for a straight, worth nothing yet, free to
+  // let go of again) or fresh (just rolled). Dice from different rolls only ever combine into a straight.
+
+  const free = (t) => t.dice.map((_, i) => i).filter((i) => !t.kept[i]);
+  const isHeld = (t, i) => !!(t.held && t.held[i]);
+  // All different, and close enough together to be part of one straight.
+  const fits = (dice, size) => new Set(dice).size === dice.length && Math.max(...dice) - Math.min(...dice) < size;
+
+  // What picking these dice comes to: { score, hold, pts, straight }, or { why } if it isn't allowed.
+  // score and hold are positions, and pts is what the turn gains. Banking needs no plan for the dice left over.
+  function judge(t, pick, banking = false) {
+    const size = t.dice.length, at = (list) => list.map((i) => t.dice[i]), kept = t.dice.map((_, i) => i).filter((i) => t.kept[i]);
+    // The last dice of a straight begun in an earlier roll. It scores as one straight, in place of the 1 or 5 already counted.
+    if (kept.length && kept.length + pick.length === size && isStraight(at([...kept, ...pick]), size)) {
+      return { score: pick, hold: [], straight: true, pts: SCORES.straight - at(kept).reduce((n, d) => n + SCORES.single[d], 0) };
+    }
+    const fresh = pick.filter((i) => !isHeld(t, i)), every = scoreAll(at(fresh), size);
+    const best = every ? { pick: fresh, pts: every } : bestKeep(t.dice, fresh);
+    if (!best) return { why: pick.length ? 'Keep at least one new die that scores.' : 'Pick at least one die that scores.' };
+    const hold = pick.filter((i) => !best.pick.includes(i));
+    if (hold.length && !(banking && hold.every((i) => isHeld(t, i))) && !fits(at([...kept, ...pick]), size)) {
+      return { why: hold.some((i) => isHeld(t, i)) ? 'Those can\'t all go in one straight. Tap the dice you are holding to let them go.' : 'Every die you keep has to score, or be part of a straight.' };
+    }
+    return { score: best.pick, hold: banking ? [] : hold, pts: best.pts };
+  }
+
+  // Every pick that scores with nothing held, the finished straight included.
+  function choices(t) {
+    const all = free(t), fresh = all.filter((i) => !isHeld(t, i)), out = keeps(t.dice, fresh), j = all.length < t.dice.length && judge(t, all);
+    if (j && j.straight) out.push({ pick: all, pts: j.pts, straight: true });
+    return out;
+  }
+  const bestChoice = (t) => choices(t).reduce((a, b) => (!a || b.pts > a.pts || (b.pts === a.pts && b.pick.length === free(t).length) ? b : a), null);
+
+  // Dice worth tapping: they score, or could be held beside one that does.
+  function useful(t) {
+    const out = new Set(choices(t).flatMap((c) => c.pick)), all = free(t);
+    for (const i of all) if (isHeld(t, i) || all.some((s) => s !== i && !isHeld(t, s) && SCORES.single[t.dice[s]] && !judge(t, [s, i]).why)) out.add(i);
+    return out;
+  }
+
   const canScore = (dice, size = dice.length) => dice.some((d) => SCORES.single[d]) || counts(dice).some((n) => n > 2) || scoreAll(dice, size) > 0;
 
   function describe(dice, size = DICE) {
@@ -183,17 +225,17 @@
     if (current(g).id !== id) no('turn', 'It is not your turn.');
   }
 
-  // Check a choice of dice (positions 0 to 5) and add its points to the turn.
-  function take(g, pick) {
+  // Check a choice of dice (positions 0 to 5), add its points to the turn, and hold what was picked for a straight.
+  function take(g, pick, banking) {
     const t = g.turn;
     if (!t.dice) no('roll', 'Roll first.');
     if (!Array.isArray(pick) || !pick.length) no('none', 'Pick at least one die that scores.');
     if (new Set(pick).size !== pick.length || pick.some((i) => !Number.isInteger(i) || i < 0 || i >= t.dice.length || t.kept[i])) no('pick', 'Those dice are not free.');
-    const pts = scoreAll(pick.map((i) => t.dice[i]), t.dice.length);
-    if (!pts) no('score', 'Every die you keep has to score.');
-    t.pts += pts;
-    for (const i of pick) t.kept[i] = true;
-    return pts;
+    const j = judge(t, pick, banking);
+    if (j.why) no('score', j.why);
+    t.pts += j.pts;
+    for (const i of j.score) t.kept[i] = true;
+    t.held = t.dice.map((_, i) => j.hold.includes(i));
   }
 
   function roll(g0, id, pick, now, die = fairDie) {
@@ -204,14 +246,14 @@
       t.hot = t.kept.every(Boolean);
       if (t.hot) t.kept = t.kept.map(() => false);
     } else { t.dice = Array(sizeOf(g)).fill(0); t.kept = t.dice.map(() => false); }
-    const thrown = t.dice.map((_, i) => i).filter((i) => !t.kept[i]);
+    const thrown = free(t).filter((i) => !isHeld(t, i));
     for (const i of thrown) t.dice[i] = die();
     t.rolls++; t.at = now;
     g.last = null;
-    if (!canScore(thrown.map((i) => t.dice[i]), t.dice.length)) {
+    if (!choices(t).length) {
       const p = g.players[t.p];
       p.farkles++;
-      g.last = { k: 'farkle', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, rolls: t.rolls };
+      g.last = { k: 'farkle', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, held: t.held || null, rolls: t.rolls };
       note(g, { k: 'farkle', p: t.p, n: t.pts });
       pass(g, now);
     }
@@ -228,7 +270,7 @@
   function bank(g0, id, pick, now) {
     myTurn(g0, id);
     const g = begin(copy(g0), now), t = g.turn, p = g.players[t.p];
-    take(g, pick);
+    take(g, pick, true);
     const why = bankBlock(g, t.pts);
     if (why) no('open', why);
     p.score += t.pts;
@@ -345,7 +387,7 @@
     return Math.max(...active(g).filter((p) => p.id !== me.id).map((p) => p.score)) + 1 - me.score;
   }
 
-  const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, describe, fairDie, cleanName, create, join, start, roll, bank,
+  const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, create, join, start, roll, bank,
     bankBlock, remove, skip, canSkip, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;

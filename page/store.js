@@ -13,7 +13,7 @@
   // Shared rows can hold anything, so only draw the ones that look like a game.
   function sane(g) {
     try {
-      const n = g.players.length, size = F.sizeOf(g), dice = (t) => t.dice.length === size && t.dice.every((d) => int(d, 1, 6)) && t.kept.length === size;
+      const n = g.players.length, size = F.sizeOf(g), dice = (t) => t.dice.length === size && t.dice.every((d) => int(d, 1, 6)) && t.kept.length === size && (!t.held || (Array.isArray(t.held) && t.held.length === size));
       return g.v === 1 && int(g.rev, 1, 1e9) && ['lobby', 'playing', 'over'].includes(g.status) && int(n, 1, 8)
         && g.players.every((p) => typeof p.id === 'string' && typeof p.name === 'string' && int(p.score, 0, 1e9))
         && [5, 6].includes(size) && int(g.rules.target, 1, 1e6) && int(g.rules.open, 0, 1e5) && Array.isArray(g.log)
