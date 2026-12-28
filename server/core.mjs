@@ -1,0 +1,111 @@
+/* The server side of Farkle: who is asking, whose turn it is, and the dice. It knows nothing about the web host.
+   `db` needs: get(id), put(id, game), del(id), gamesOf(person), count(), all calls instant (no waiting in between),
+   so two people acting at once are handled one after the other. */
+import '../page/engine.js';
+const F = globalThis.Farkle;
+
+const LETTERS = 'bcdfghjkmnpqrstvwxz';
+const DAY = 24 * 3600 * 1000;
+export const KEEP_DAYS = 180;      // games nobody touched for this long are removed
+const MAX_OPEN = 40;               // unfinished games one person can be in
+const MAX_GAMES = 20000;
+
+export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+export const isKey = (k) => typeof k === 'string' && /^[0-9a-f]{32}$/.test(k);
+// The key stays in that person's cookie. Everyone else only ever sees this id, which can't be turned back into the key.
+export async function personOf(key) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('farkle:' + key));
+  return 'p_' + Array.from(new Uint8Array(h).slice(0, 9), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => LETTERS[n % LETTERS.length]).join('');
+
+export function createCore(db, { now = Date.now, die, random } = {}) {
+  const no = (code, message) => { throw new F.GameError(code, message); };
+  const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
+
+  return {
+    list: (me) => ({ games: db.gamesOf(me) }),
+
+    read(id, rev) {
+      const g = load(id);
+      return g.rev === rev ? { same: true } : { g };
+    },
+
+    create(me, { name, target, open }) {
+      if (![5000, 10000].includes(target) || ![0, F.OPEN].includes(open)) no('rules', 'Those rules are not on offer.');
+      if (!F.cleanName(name)) no('name', 'Type your name first.');
+      if (db.gamesOf(me).filter((x) => x.g.status !== 'over').length >= MAX_OPEN) no('many', 'You have a lot of games going. Finish or leave one first.');
+      if (db.count() >= MAX_GAMES) no('room', 'There is no room for another game right now.');
+      const id = newId();
+      db.put(id, F.create({ id: me, name, target, open, now: now() }));
+      return { id };
+    },
+
+    act(me, id, cmd) {
+      const g = load(id), t = now();
+      if (cmd.do === 'again') {
+        if (g.next && db.get(g.next)) return { id: g.next };
+        const fresh = F.rematch(g, me, t, Math.floor((random || Math.random)() * F.active(g).length)), next = newId();
+        db.put(next, fresh);
+        db.put(id, { ...g, next, rev: g.rev + 1 });
+        return { id: next };
+      }
+      if (cmd.do === 'delete') {
+        if (g.host !== me) no('host', 'Only the person who made the game can delete it.');
+        if (g.status === 'playing') no('playing', 'A game that is still going can be left, not deleted.');
+        db.del(id);
+        return { gone: true };
+      }
+      if (!F.anyRev(cmd) && g.rev !== cmd.rev) no('stale', 'The game moved on. Here is where it stands now.');
+      const { first, ...safe } = cmd; // who starts is the server's pick
+      if (safe.do === 'join' && !F.cleanName(safe.name)) no('name', 'Type your name first.');
+      const next = F.apply(g, me, safe, t, { die, random });
+      if (next.status === 'gone') db.del(id); else db.put(id, next);
+      return { g: next };
+    },
+    cutoff: () => now() - KEEP_DAYS * DAY,
+  };
+}
+
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra } });
+
+// One request in, one answer out. Used by the Cloudflare Worker and by the tests.
+export async function handle(req, core) {
+  const url = new URL(req.url), path = url.pathname.replace(/^\/api\//, '').split('/');
+  const cookie = /(?:^|;\s*)farkle=([0-9a-f]{32})(?:;|$)/.exec(req.headers.get('cookie') || '');
+  let key = cookie && cookie[1];
+  const setKey = (k) => ({ 'set-cookie': `farkle=${k}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}` });
+  try {
+    let body = null;
+    if (req.method === 'POST') {
+      const from = req.headers.get('origin');
+      if (from && from.replace(/^https?:\/\//, '') !== url.host) return json({ code: 'origin', message: 'That came from another site.' }, 403);
+      if (!/^application\/json/.test(req.headers.get('content-type') || '')) return json({ code: 'type', message: 'Not understood.' }, 415);
+      const text = await req.text();
+      if (text.length > 2000) return json({ code: 'size', message: 'Too long.' }, 413);
+      try { body = JSON.parse(text); } catch { /* below */ }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ code: 'body', message: 'Not understood.' }, 400);
+    } else if (req.method !== 'GET') return json({ code: 'method', message: 'Not allowed.' }, 405);
+
+    if (path[0] === 'me' && path.length === 1) {
+      if (body) { // moving to another phone with your own private link
+        if (!isKey(body.key)) return json({ code: 'key', message: 'That link does not work.' }, 400);
+        key = body.key;
+      }
+      key = key || newKey();
+      return json({ me: await personOf(key), key }, 200, setKey(key)); // also keeps the cookie from running out
+    }
+    if (path[0] === 'games' && path.length <= 2) {
+      if (path.length === 2 && !body) return json(core.read(path[1], Number(url.searchParams.get('rev'))));
+      if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
+      const me = await personOf(key);
+      if (path.length === 2) return json(core.act(me, path[1], body));
+      return json(body ? core.create(me, body) : core.list(me));
+    }
+    return json({ code: 'path', message: 'Nothing here.' }, 404);
+  } catch (e) {
+    if (e instanceof F.GameError) return json({ code: e.code, message: e.message }, e.code === 'gone' ? 404 : 409);
+    console.error(e);
+    return json({ code: 'broken', message: 'Something went wrong. Try again.' }, 500);
+  }
+}

@@ -1,0 +1,14 @@
+# Family Farkle: notes for the next session
+
+Read README.md first. The scoring is the family's own, in the owner's words (Dec 27, 2026):
+"1 is 100, 4 1s is 1000, 5 1s is 10000 and so on", "five dice", "750 to get on the board", "3 2s is 200, 4 is 400, 5 is 2000",
+"Straight is 750, full house is 1000. Also a one and two pair on a full roll is 300, a five and two pair is 250".
+Our own guesses, not confirmed: three 1s are 300, and 3s to 6s follow the pattern of the 2s.
+
+- Rules go in `page/engine.js` only. The page, the server and the score card all read from it.
+- No build step and no libraries in the page. Players have no accounts and must be able to join from a link.
+- Dice are rolled and turns are checked on the server. Never trust the page for either.
+- Never show or log a person's key (the `farkle` cookie). Others only see the id made from it.
+- Player names are other people's text: put them on the page as text, never as HTML.
+- Changes go in as a pull request with a Copilot review.
+- Writing style: plain words, no em dashes.
