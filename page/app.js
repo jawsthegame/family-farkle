@@ -357,7 +357,7 @@
     const dice = h('div', { class: 'dice' + (all.length === 5 ? ' five' : '') + (ui.shake ? ' shake' : '') + (free.every((i) => ui.sel.includes(i)) ? ' all' : ''), id: 'dice', role: 'group', 'aria-label': 'Dice' }, all.map((i) => {
       if (!d) return h('span', { class: 'die blank' });
       const n = d.dice[i], kept = d.kept[i], held = F.isHeld(d, i), on = my && fromTurn ? ui.sel.includes(i) : held && fromTurn, dull = fromTurn ? !kept && !held && !useful.has(i) : g.last.k === 'farkle' && !kept;
-      const label = `${n}, ${kept ? 'kept' : on ? (held ? 'held' : 'picked') : dull ? 'does not score' : held ? 'was held' : 'can be kept'}`;
+      const label = `${n}, ${kept ? 'kept' : on ? (held ? 'held' : 'picked') : held ? 'was held' : dull ? 'does not score' : 'can be kept'}`;
       return h('button', { type: 'button', id: 'd' + i, class: 'die' + (kept ? ' kept' : held && on ? ' on held' : on ? ' on' : dull ? ' dull' : ''), svg: face(n), 'aria-label': label, 'aria-pressed': String(on), disabled: !freeNow || kept,
         onclick: () => { ui.sel = on ? ui.sel.filter((x) => x !== i) : [...ui.sel, i].sort(); say(''); render(); } });
     }));
@@ -379,7 +379,7 @@
     if (!msg && my && !ui.busy) {
       if (!t.dice) msg = one ? `${cur.name}, it's your turn.` : "It's your turn.";
       else if (!ui.sel.length) msg = 'Tap the dice you want to keep.';
-      else if (j.why) msg = pts ? `${j.why.slice(0, -1)}, or bank.` : j.why;
+      else if (j.why) msg = pts && !block ? `${j.why.slice(0, -1)}, or bank.` : j.why + (block ? ' ' + block : '');
       else if (!news.length) msg = 'Tap any new dice you want to keep, or roll on.';
       else if (holding.length) msg = `You're holding ${list(holding.map(String))}. Held dice only count if they finish a straight.${pts && block ? ' ' + block : ''}`;
       else if (block) msg = block;

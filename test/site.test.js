@@ -55,7 +55,7 @@ test('a request that never comes back does not freeze the page; a deleted next g
 test('holding dice for a straight on the screen', T, async () => {
   const s = await site(), { ps: [a, b], g } = await table(s, 2), tap = async (p, ...n) => { for (const i of n) await p.click('#d' + i); }, msg = (p) => p.locator('#msg').innerText();
   s.dice = [1, 2, 3, 4, 6]; await a.click('#roll'); await a.waitForSelector('#best'); assert.match(await a.locator('#d4').getAttribute('aria-label'), /does not score/); await tap(a, 4); assert.equal(await a.locator('#roll').innerText(), 'Roll 4 dice'); assert.equal(await a.locator('#bank').isDisabled(), true); await tap(a, 4);
-  await tap(a, 0, 1, 2, 3, 4); assert.match(await msg(a), /Leave at least one die to roll/); assert.equal(await a.locator('#roll').isDisabled(), true); await tap(a, 0, 2, 3, 4); assert.match(await msg(a), /holding 2\. Held dice only count/);
+  await tap(a, 0, 1, 2, 3, 4); assert.equal(await msg(a), 'Leave at least one die to roll. You need 750 in one turn to get on the board.'); assert.equal(await a.locator('#roll').isDisabled(), true); await tap(a, 0, 2, 3, 4); assert.match(await msg(a), /holding 2\. Held dice only count/);
   await tap(a, 0, 2, 3); assert.match(await msg(a), /holding 2, 3 and 4\. Held dice only count/); assert.equal(await a.locator('#roll').innerText(), 'Roll 1 die'); assert.equal(await a.locator('#turnpts').innerText(), '100');
   s.dice = [5]; await a.click('#roll'); await a.waitForSelector('text=Pick the straight'); assert.match(await a.locator('#d2').getAttribute('aria-label'), /held/); assert.equal(await a.locator('.die.held').count(), 3);
   await b.waitForFunction(() => document.querySelectorAll('.die.held').length === 3, null, { timeout: 9000 });

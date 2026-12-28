@@ -223,7 +223,7 @@
   function take(g, pick, banking) {
     const t = g.turn;
     if (!t.dice) no('roll', 'Roll first.');
-    if (!Array.isArray(pick) || !pick.length) no('none', 'Pick at least one die that scores.');
+    if (!Array.isArray(pick) || !pick.length) no('none', 'Pick at least one die to keep.');
     if (new Set(pick).size !== pick.length || pick.some((i) => !Number.isInteger(i) || i < 0 || i >= t.dice.length || t.kept[i])) no('pick', 'Those dice are not free.');
     const j = judge(t, pick, banking);
     if (j.why) no('score', j.why);

@@ -213,11 +213,11 @@ test('250 random games all end properly, moves never change their input', () => 
       let h;
       if (!t.dice) h = F.roll(g, id, [], now, die);
       else { const o = F.choices(t); assert.ok(o.length, 'never stuck');
-        let k = o[Math.floor(rnd() * o.length)]; const can = !F.bankBlock(g, t.pts + k.pts), more = t.dice.map((_, i) => i).filter((i) => !t.kept[i] && !k.pick.includes(i) && rnd() < 0.6);
+        let k = o[Math.floor(rnd() * o.length)]; const more = t.dice.map((_, i) => i).filter((i) => !t.kept[i] && !k.pick.includes(i) && rnd() < 0.6);
         if (more.length && more.length < 4 && rnd() < 0.1) k = { pick: [], pts: 0 };
         if (more.length && !F.judge(t, [...k.pick, ...more]).why) { held++; k = { pick: [...k.pick, ...more] }; }
         if (!k.pick.length) k = o[0];
-        h = can && !F.judge(t, k.pick, true).why && rnd() < 0.5 ? F.bank(g, id, k.pick, now) : F.roll(g, id, k.pick, now, die); }
+        const jb = F.judge(t, k.pick, true); h = !jb.why && !F.bankBlock(g, t.pts + jb.pts) && rnd() < 0.5 ? F.bank(g, id, k.pick, now) : F.roll(g, id, k.pick, now, die); }
       assert.equal(JSON.stringify(g), was); assert.equal(h.rev, g.rev + 1); g = h;
     }
     const top = Math.max(...F.active(g).map((p) => p.score));
@@ -235,7 +235,7 @@ test('names that can not be seen are not names, and emoji stay whole', () => {
 
 test('every farkle gets a line, the same one each time, and no line repeats until its list runs out', () => {
   const P = require('../page/puns.js'), g = (farkles, last) => ({ created: 1.7e12, players: [{ name: 'Mo $& {p}', farkles }, { name: 'B', farkles: 0 }], last: { k: 'farkle', p: 0, n: 100, held: null, ...last } });
-  for (const [last, list] of [[{}, P.ANY], [{ n: 0 }, [...P.NOTHING, ...P.ANY]], [{ n: 1250 }, P.LOTS], [{ held: [false, true, false, false, false] }, P.STRAIGHT]]) {
+  for (const [last, list] of [[{}, P.ANY], [{ n: 0 }, [...P.NOTHING, ...P.ANY]], [{ n: 1250 }, P.LOTS], [{ dice: [1, 3, 6, 6, 6], kept: [true, false, false, false, false], held: [false, true, false, false, false] }, P.STRAIGHT], [{ dice: [1, 3, 6, 6, 4], kept: [true, false, false, false, false], held: [false, false, true, true, false] }, P.ANY]]) {
     const said = list.map((_, i) => P.pun(g(i, last))); assert.equal(new Set(said).size, list.length); assert.equal(P.pun(g(3, last)), said[3]);
     for (const s of said) { assert.ok(s.includes('Mo $& {p}'), s); assert.ok(!/\u2014|undefined/.test(s), s); assert.ok(s.length < 110, s); }
     if (list === P.LOTS) assert.ok(said.every((s) => s.includes('1,250')));
