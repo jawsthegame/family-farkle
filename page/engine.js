@@ -17,11 +17,11 @@
 
   const counts = (dice) => { const c = [0, 0, 0, 0, 0, 0, 0]; for (const d of dice) c[d]++; return c; };
   // The family's scoring. Change the points here and both the game and its score card follow.
-  // kind lists three, four, five (and six) of each number. The 1s are their own case.
+  // kind lists three, four, five (and six) of each number: 10, 20 and 100 times what one is worth, counting a 1 as 100 and a 2 as 20.
   const SCORES = {
     single: { 1: 100, 5: 50 },
     kind: {
-      1: { 3: 300, 4: 1000, 5: 10000, 6: 100000 },
+      1: { 3: 1000, 4: 2000, 5: 10000, 6: 100000 },
       2: { 3: 200, 4: 400, 5: 2000, 6: 4000 },
       3: { 3: 300, 4: 600, 5: 3000, 6: 6000 },
       4: { 3: 400, 4: 800, 5: 4000, 6: 8000 },

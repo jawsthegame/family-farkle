@@ -3,16 +3,16 @@ const F = require('../page/engine.js');
 const S = (s, size) => F.scoreAll([...s].map(Number), size);
 
 test('five dice: every combination', () => {
-  const t = { 1:100,5:50,11:200,55:100,15:150,111:300,222:200,666:600,1111:1000,2222:400,3333:600,4444:800,5555:1000,6666:1200,11111:10000,22222:2000,33333:3000,55555:5000,66666:6000,12222:500,
-    12345:750,23456:750,54321:750,12233:300,16633:300,15522:300,52233:250,51122:250,11552:0,22334:0,22336:0,1223:0,13456:0,1234:0,2345:0,22233:1000,11122:1000,11155:1000,22211:1000,55511:1000,66611:1000,66622:1000,2223:0,33331:700,15555:1100,2:0,22:0,111111:0 };
+  const t = { 1:100,5:50,11:200,55:100,15:150,111:1000,222:200,666:600,1111:2000,2222:400,3333:600,4444:800,5555:1000,6666:1200,11111:10000,22222:2000,33333:3000,55555:5000,66666:6000,12222:500,
+    12345:750,23456:750,54321:750,12233:300,16633:300,15522:300,52233:250,51122:250,11552:0,22334:0,22336:0,1223:0,13456:0,1234:0,2345:0,22233:1000,11122:1000,11155:1100,22211:1000,55511:1000,66611:1000,66622:1000,2223:0,33331:700,15555:1100,2:0,22:0,111111:0 };
   for (const [k, v] of Object.entries(t)) assert.equal(S(k), v, k);
 });
 test('six dice: every combination', () => {
-  const t = { 1:100,5:50,11:200,55:100,15:150,111:300,222:200,333:300,444:400,555:500,666:600,1111:1000,2222:400,6666:1200,
-    11111:10000,33333:3000,111111:100000,222222:4000,666666:12000,123456:750,112233:1500,445566:1500,222255:1500,111155:1500,222444:2500,111555:2500,
+  const t = { 1:100,5:50,11:200,55:100,15:150,111:1000,222:200,333:300,444:400,555:500,666:600,1111:2000,2222:400,6666:1200,
+    11111:10000,33333:3000,111111:100000,222222:4000,666666:12000,123456:750,112233:1500,445566:1500,222255:1500,111155:2100,222444:2500,111555:2500,
     333366:1500, 2:0,23:0,22:0,2223:0,1112:0,2221:300,2225:250,22215:350,55551:1100,111122:1500,22221:500,222211:1500,222215:550,
     22222:2000,222225:2050,222224:0,11234:0,12345:0,223344:1500, 115:250,1155:300,333155:500,
-    11155:400,111116:0,111115:10050,555551:5100 };
+    11155:1100,111116:0,111115:10050,555551:5100 };
   for (const [k, v] of Object.entries(t)) assert.equal(S(k, 6), v, k);
 });
 
@@ -20,7 +20,7 @@ test('scores agree with an independent brute force over all 6^n throws', () => {
   // second implementation: split the dice into named melds in every way
   const melds = (c, n, size) => { const o = [];
     if (c[1]) o.push([[1], 100]); if (c[5]) o.push([[5], 50]);
-    for (let f = 1; f <= 6; f++) for (let k = 3; k <= c[f]; k++) o.push([Array(k).fill(f), f === 1 ? [300, 1000, 10000, 100000][k - 3] : f * [100, 200, 1000, 2000][k - 3]]);
+    for (let f = 1; f <= 6; f++) for (let k = 3; k <= c[f]; k++) o.push([Array(k).fill(f), f === 1 ? [1000, 2000, 10000, 100000][k - 3] : f * [100, 200, 1000, 2000][k - 3]]);
     const d = [1, 2, 3, 4, 5, 6].filter((f) => c[f]); if (size === 5 && n === 5 && d.length === 5 && d[4] - d[0] === 4) o.push([d, 750]);
     const q = c.slice(1).filter(Boolean).sort().join(); if (size === 5 && n === 5 && q === '2,3') o.push([[1, 2, 3, 4, 5, 6].flatMap((f) => Array(c[f]).fill(f)), 1000]); if (size === 5 && n === 5 && q === '1,2,2' && (c[1] === 1 || c[5] === 1)) o.push([[1, 2, 3, 4, 5, 6].flatMap((f) => Array(c[f]).fill(f)), c[1] === 1 ? 300 : 250]);
     if (n === 6) { const all = []; for (let f = 1; f <= 6; f++) for (let k = 0; k < c[f]; k++) all.push(f);
@@ -150,7 +150,7 @@ test('a farkle loses the turn and only the turn', () => {
   g = F.roll(g, 'b', [], 1, dice('223446'));
   assert.equal(F.current(g).id, 'a'); assert.equal(g.last.k, 'farkle'); assert.equal(g.last.n, 0);
   g = F.roll(g, 'a', [], 1, dice('111234')); g = F.roll(g, 'a', [0,1,2], 1, dice('236'));
-  assert.equal(g.players[0].score, 2500); assert.equal(g.last.n, 300); assert.equal(g.players[0].farkles, 1); assert.equal(F.current(g).id, 'b');
+  assert.equal(g.players[0].score, 2500); assert.equal(g.last.n, 1000); assert.equal(g.players[0].farkles, 1); assert.equal(F.current(g).id, 'b');
 });
 
 const jump = (g, scores) => { g = JSON.parse(JSON.stringify(g)); scores.forEach((s, i) => g.players[i].score = s); return g; };
@@ -245,3 +245,9 @@ test('every farkle gets a line, the same one each time, and no line repeats unti
 
 test('the dice are fair', () => { const c = [0,0,0,0,0,0,0], N = 120000; for (let i = 0; i < N; i++) c[F.fairDie()]++;
   const chi = c.slice(1).reduce((s, x) => s + (x - N / 6) ** 2 / (N / 6), 0); assert.ok(chi < 25, 'chi ' + chi); });
+
+// The owner's own turn, Dec 28: three 1s, kept, then another 1. "This should have been scored 1100 not 400."
+test('three 1s and then a fourth from the next roll are 1,100', () => {
+  let g = five('11146'); g = F.roll(g, 'a', at(g, '111'), 2, dice('14')); g = F.bank(g, 'a', at(g, '1'), 3);
+  assert.equal(g.last.n, 1100); assert.equal(g.players[0].score, 1100);
+});
