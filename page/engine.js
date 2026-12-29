@@ -360,6 +360,7 @@
     g.players = who.map((p) => newPlayer(p.id, p.name));
     g.status = 'playing';
     g.turn = freshTurn(first % who.length, now);
+    g.again = true;
     if (g0.chat) g.chat = copy(g0.chat).map((m) => ({ ...m, k: 0 })); // the trash talk goes on
     return g;
   }
@@ -378,7 +379,7 @@
   const talker = (g, id) => g.players.find((x) => x.id === id && !x.left) || no('gone', 'Only players in this game can talk here.');
   function react(g, id, fx, now) {
     const p = talker(g, id);
-    if (typeof fx !== 'string' || !Object.hasOwn(REACTIONS, fx)) no('move', 'That is not a reaction.');
+    if (!Object.keys(REACTIONS).includes(fx)) no('move', 'That is not a reaction.');
     if ((g.chat || []).filter((m) => m.fx && m.id === id && now - m.at < 10000).length >= 8) no('slow', 'Easy. Give them a second to enjoy that.');
     return post(g, p, { text: '', fx }, now);
   }

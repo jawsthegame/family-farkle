@@ -107,7 +107,7 @@
     if (g && ui.game && g.rev < ui.game.rev) return;
     const same = g && ui.game && g.rev === ui.game.rev;
     if (same && (g.talk || 0) < (ui.game.talk || 0)) return;
-    if (g) hearTalk(ui.game ? ui.game.talk || 0 : perGame('read')[ui.id], g);
+    if (g) hearTalk(ui.game ? ui.game.talk || 0 : perGame('read')[ui.id] ?? (g.again ? 0 : null), g);
     ui.game = g;
     if (same) return talk.el.parentNode === app ? drawTalk(g) : render(); // only something new to read, so leave the rest of the screen alone
     if (g) checkBoard(g);
@@ -123,7 +123,7 @@
   // ---- trash talk ----------------------------------------------------------
   // These parts are made once and stay on the page, so typing isn't interrupted when someone else rolls.
 
-  const talk = { list: h('ul', { class: 'said', id: 'said', tabindex: '0', 'aria-label': 'Trash talk' }), box: h('input', { type: 'text', id: 'say', maxlength: String(F.SAY_MAX), autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Say it to their face', 'aria-label': 'Your trash talk' }), bad: h('p', { class: 'msg bad', id: 'say-bad', hidden: true }), drawn: '', busy: false };
+  const talk = { list: h('ul', { class: 'said', id: 'said', tabindex: '0', 'aria-label': 'Trash talk' }), box: h('input', { type: 'text', id: 'say', maxlength: String(F.SAY_MAX), autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Say it to their face', 'aria-label': 'Your trash talk' }), bad: h('p', { class: 'msg bad', id: 'say-bad', hidden: true }), drawn: '', busy: '' };
   talk.form = h('form', { class: 'say', onsubmit: (e) => { e.preventDefault(); sendTalk(); } }, talk.box, h('button', { class: 'btn', id: 'send', type: 'submit' }, 'Send'));
   talk.fx = h('div', { class: 'fxs', role: 'group', 'aria-label': 'Send a reaction' }, Object.keys(F.REACTIONS).map((e, i) => h('button', { type: 'button', id: 'fx-' + i, 'aria-label': 'Send ' + e, onclick: () => sendFx(e) }, e)));
   talk.el = h('section', { class: 'talk', id: 'talk' }, h('h2', null, 'Trash talk'), talk.fx, talk.list, talk.bad, talk.form);
@@ -160,7 +160,9 @@
   const fxStage = document.getElementById('fx');
   // A reaction flies over the screen: a few copies, the first with the sender's name.
   function playFx(fx, name) {
-    const how = F.REACTIONS[fx], some = matchMedia('(prefers-reduced-motion: reduce)').matches || how === 'run' ? 1 : how === 'clap' || how === 'shake' ? 3 : 7;
+    const how = Object.keys(F.REACTIONS).includes(fx) && F.REACTIONS[fx];
+    if (!how) return; // one that has since been taken off the list
+    const some = matchMedia('(prefers-reduced-motion: reduce)').matches || how === 'run' ? 1 : how === 'clap' || how === 'shake' ? 3 : 7;
     const el = h('div', { class: 'fx ' + how }, Array.from({ length: some }, (_, i) => h('span', { style: `--x:${Math.round(some === 1 ? 50 : 12 + (76 * i) / (some - 1))}%;--late:${((i * 37) % 60) * 10}ms;--turn:${((i * 53) % 50) - 25}deg` }, h('i', null, fx))), h('b', null, name));
     fxStage.append(el);
     while (fxStage.children.length > 6) fxStage.firstChild.remove();
@@ -175,8 +177,8 @@
   }
   async function sendTalk() {
     const typed = talk.box.value, text = F.cleanSay(typed), { id, game } = ui;
-    if (!text || talk.busy || !game) return;
-    talk.busy = true; talkSay('');
+    if (!text || talk.busy === id || !game) return;
+    talk.busy = id; talkSay('');
     try {
       const next = await store().move(id, game.rev, me, { do: 'say', text });
       if (ui.id !== id) return;
@@ -184,7 +186,7 @@
       show(next);
       talk.list.scrollTop = talk.list.scrollHeight;
     } catch (e) { if (ui.id === id) talkSay(e instanceof F.GameError ? e.message : 'That may not have sent. Check your connection and try again.'); }
-    finally { talk.busy = false; }
+    finally { if (talk.busy === id) talk.busy = ''; }
   }
 
   // ---- getting on the board ------------------------------------------------
@@ -192,7 +194,7 @@
   // Someone's first points get a party, on every phone, once. A phone that was away sees it the next time it opens the game.
   function checkBoard(g) {
     if (g.status === 'lobby') return keepFor('board', ui.id, []);
-    const known = perGame('board')[ui.id], on = g.players.filter((p) => p.score > 0);
+    const known = perGame('board')[ui.id] ?? (g.again ? [] : null), on = g.players.filter((p) => p.score > 0);
     keepFor('board', ui.id, on.map((p) => p.id));
     const fresh = Array.isArray(known) ? on.filter((p) => !known.includes(p.id) && !p.left) : [];
     if (fresh.length) party(fresh);

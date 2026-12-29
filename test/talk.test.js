@@ -60,6 +60,21 @@ test('a reaction plays on the other phones with the name of who sent it, also af
   s.core.act(g().players[1].id, id, { do: 'say', text: 'Still here' }); s.skew += 10000; for (let i = 0; i < 90; i++) { s.skew += 3000; s.core.act(g().players[0].id, id, { do: 'react', fx: '💩' }); } assert.equal(g().chat.filter((m) => m.fx).length, 25); assert.ok(g().chat.some((m) => m.text === 'Still here'));
   for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
 
+test('a game holding a reaction that is no longer offered still opens; after Play again, a late phone still gets the party', T, async () => {
+  const s = await site(), { a, b, id, g } = await table(s); await a.click('#start'); await a.waitForSelector('#roll'); const was = await b.evaluate(async (id) => { const r = await (await fetch('/api/games/' + id + '?rev=3')).json(); return r.same; }, id);
+  await a.click('#fx-0'); await b.waitForSelector('.fx', { timeout: 9000 }); assert.equal(was, true); assert.equal(await b.evaluate(async (id) => (await (await fetch('/api/games/' + id + '?rev=3')).json()).same, id), true, 'a page from before the chat only hears about moves');
+  const o = g(); o.chat[0].fx = '🎩'; o.status = 'over'; o.turn = null; o.winner = o.players[0].id; o.rev++; s.db.put(id, o); await b.reload(); await b.waitForSelector('#again'); assert.match(await b.locator('#said').innerText(), /🎩/);
+  await a.waitForSelector('#again', { timeout: 9000 }); await b.click('#back'); await a.click('#again'); await a.waitForSelector('#roll'); s.dice = [1, 1, 1, 2, 3]; await a.click('#roll'); await a.click('#best'); await a.click('#fx-1'); await a.click('#bank'); await a.waitForSelector('#party:not([hidden])');
+  const next = a.url().split('game-')[1]; await b.waitForSelector('#g-' + next, { timeout: 9000 }); await b.click('#g-' + next); await b.waitForSelector('#party:not([hidden])'); assert.match(await b.locator('#party').textContent(), /Ann.*is on the board/); await b.waitForSelector('.fx.rise');
+  for (const p of [a, b]) assert.deepEqual(p.errors, []); s.close(); });
+
+test('on claude.ai, a reaction and a roll at the same moment both count', T, async () => {
+  const srv = await X.serve(), w = X.world(), a = await w.person(br, srv.url, { id: 'a' }), F = require('../page/engine.js'); w.lag = [30, 150];
+  let g = F.start(F.join(F.create({ id: 'a', name: 'Ann', now: 1 }), 'b', 'Ben', 1), 'a', 1, 0); await w.op({}, 'set', 'games/bcdfgh', g); await a.click('#g-bcdfgh'); await a.waitForSelector('#roll');
+  await a.evaluate(() => { document.getElementById('fx-1').click(); document.getElementById('roll').click(); document.getElementById('fx-2').click(); });
+  for (const end = Date.now() + 15000; ;) { g = w.docs.get('games/bcdfgh'); if (g.rev === 4 && g.talk === 2) break; assert.ok(Date.now() < end, JSON.stringify([g.rev, g.talk])); await a.waitForTimeout(50); }
+  assert.deepEqual(g.chat.map((m) => m.fx), ['🔥', '👏']); assert.deepEqual(a.errors, []); srv.close(); });
+
 test('passing one phone: a party for each player, no chat', T, async () => {
   const s = await site(), p = await phone(br, s.url); await p.click('#new'); await p.locator('#mode-one').check({ force: true }); await p.fill('#p0', 'Ann'); await p.fill('#p1', 'Ben'); await p.locator('#open-0').check({ force: true }); await p.click('#make'); await p.waitForSelector('#roll'); assert.equal(await p.locator('#talk').count(), 0);
   await p.evaluate(() => { const q = [1, 2, 3, 4, 6, 1, 2, 3, 4, 6]; const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = (x) => { if (x.length === 1 && q.length) { x[0] = q.shift() - 1; return x; } return real(x); }; });
