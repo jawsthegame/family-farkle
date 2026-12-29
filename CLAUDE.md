@@ -5,7 +5,8 @@ Read README.md first. The scoring is the family's own, in the owner's words (Dec
 "Straight is 750, full house is 1000. Also a one and two pair on a full roll is 300, a five and two pair is 250".
 Dec 28, 2026: "I should be able to hold dice for a straight", and holding 1, 2, 3, 4 and rolling a 6: "Yes, it's a farkle". Then "We should just allow holding of any dice to keep it simple", and on whether two held 6s and a new one make 600: "No, only straights build up".
 "Pun-based commentary should be generated when farkling. It can be a bit aggressive." (`page/puns.js`, written lines, so it costs nothing and works offline). "When all dice can be scored and you can roll again, it should say '…and rolling!' on the roll button".
-Our own guesses, not confirmed: three 1s are 300, 3s to 6s follow the pattern of the 2s, a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
+Dec 28, 2026, on three 1s and then another 1 from the next roll: "The three ones were rolled first. This should have been scored 1100 not 400", so three 1s are 1,000. Then "Four ones in one roll are 2000" and "3 is 10x and 4 is 20x. 5 is 100x", which holds for every number and replaces the 1,000 for four 1s above.
+Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full house's 1,000 (always the best score), a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
 - The game is known as the "Schratz edition" (the owner's words). The name is on the first screen, the tab, the link preview and the invite.
 - Rules go in `page/engine.js` only. The page, the server and the score card all read from it.

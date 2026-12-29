@@ -17,7 +17,7 @@ Change the points in `SCORES` at the top of `page/engine.js`. The game, the serv
 | Dice | Points |
 |---|---|
 | Each 1, each 5 | 100, 50 |
-| Three, four, five 1s | 300, 1,000, 10,000 |
+| Three, four, five 1s | 1,000, 2,000, 10,000 |
 | Three of a kind (2 to 6) | The number times 100 |
 | Four of a kind (2 to 6) | The number times 200 |
 | Five of a kind (2 to 6) | The number times 1,000 |
