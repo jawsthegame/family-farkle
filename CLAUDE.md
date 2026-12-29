@@ -6,6 +6,7 @@ Read README.md first. The scoring is the family's own, in the owner's words (Dec
 Dec 28, 2026: "I should be able to hold dice for a straight", and holding 1, 2, 3, 4 and rolling a 6: "Yes, it's a farkle". Then "We should just allow holding of any dice to keep it simple", and on whether two held 6s and a new one make 600: "No, only straights build up".
 "Pun-based commentary should be generated when farkling. It can be a bit aggressive." (`page/puns.js`, written lines, so it costs nothing and works offline). "When all dice can be scored and you can roll again, it should say '…and rolling!' on the roll button".
 Dec 28, 2026, on three 1s and then another 1 from the next roll: "The three ones were rolled first. This should have been scored 1100 not 400", so three 1s are 1,000. Then "Four ones in one roll are 2000" and "3 is 10x and 4 is 20x. 5 is 100x", which holds for every number and replaces the 1,000 for four 1s above.
+Also Dec 28, 2026: "Add a chat for shit talking.", "Also make a big deal and confetti animation when someone gets on the board", "Simple animated reactions would also be great" "That you can send to the other players". On the screen it says "Trash talk", since children play too.
 Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full house's 1,000 (always the best score), a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
 - The game is known as the "Schratz edition" (the owner's words). The name is on the first screen, the tab, the link preview and the invite.
@@ -13,6 +14,7 @@ Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full
 - No build step and no libraries in the page. Players have no accounts and must be able to join from a link.
 - Dice are rolled and turns are checked on the server. Never trust the page for either.
 - Never show or log a person's key (the `farkle` cookie). Others only see the id made from it.
-- Player names are other people's text: put them on the page as text, never as HTML.
+- Talking and reacting never change `rev`, or a message would spoil someone's roll. They count in `talk` instead. The chat's box is made once and stays on the page while the rest is redrawn, so the keyboard stays up on a phone.
+- Player names and messages are other people's text: put them on the page as text, never as HTML.
 - Changes go in as a pull request with a Copilot review.
 - Writing style: plain words, no em dashes.

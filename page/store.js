@@ -20,6 +20,7 @@
         && g.log.every((e) => int(e.p, 0, n - 1)) && Number.isFinite(g.updated)
         && (g.status !== 'playing' || (int(g.turn.p, 0, n - 1) && int(g.turn.pts, 0, 1e9) && (!g.turn.dice || dice(g.turn))))
         && (!g.last || (int(g.last.p, 0, n - 1) && dice(g.last)))
+        && (!g.chat || (Array.isArray(g.chat) && g.chat.length <= 200 && g.chat.every((m) => typeof m.name === 'string' && typeof m.text === 'string' && m.text.length <= 400 && Number.isFinite(m.at) && int(m.k, 0, 1e9) && (!m.fx || Object.hasOwn(F.REACTIONS, m.fx))))) && (g.talk === undefined || int(g.talk, 0, 1e9))
         && (!g.next || /^[a-z]{4,12}$/.test(g.next));
     } catch { return false; }
   }
@@ -134,7 +135,7 @@
         clearTimeout(timer);
         if (dead || asking) return;
         if (!document.hidden) { asking = true; try { quiet = (await ask()) ? 0 : quiet + 1; } catch { quiet += 3; } asking = false; }
-        if (!dead) timer = setTimeout(run, document.hidden ? 60000 : quiet < 60 ? 2500 : 10000);
+        if (!dead) timer = setTimeout(run, document.hidden ? 60000 : quiet < 8 ? 1500 : quiet < 60 ? 2500 : 6000);
       };
       const wake = () => { if (!document.hidden) { quiet = 0; run(); } };
       document.addEventListener('visibilitychange', wake);
@@ -152,17 +153,17 @@
       async rematch(id) { return (await call('games/' + id, { do: 'again' })).id; },
       remove: (id) => call('games/' + id, { do: 'delete' }),
       watch(id, cb) {
-        let rev = 0;
+        let rev = 0, talk = 0;
         return poll(async () => {
           let d;
-          try { d = await call(`games/${id}?rev=${rev}`); } catch (e) { if (e.code === 'gone') { cb(null); return false; } throw e; }
+          try { d = await call(`games/${id}?rev=${rev}&talk=${talk}`); } catch (e) { if (e.code === 'gone') { cb(null); return false; } throw e; }
           if (d.same || !sane(d.g)) return false;
-          rev = d.g.rev; cb(d.g); return true;
+          rev = d.g.rev; talk = d.g.talk || 0; cb(d.g); return true;
         });
       },
       list(cb) {
         let was = '';
-        return poll(async () => { const d = await call('games'), now = JSON.stringify(d.games.map((x) => [x.id, x.g.rev])); cb(d.games.filter((x) => sane(x.g)), false); const changed = now !== was; was = now; return changed; });
+        return poll(async () => { const d = await call('games'), now = JSON.stringify(d.games.map((x) => [x.id, x.g.rev, x.g.talk])); cb(d.games.filter((x) => sane(x.g)), false); const changed = now !== was; was = now; return changed; });
       },
     };
   }
