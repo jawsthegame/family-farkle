@@ -7,6 +7,7 @@ Dec 28, 2026: "I should be able to hold dice for a straight", and holding 1, 2, 
 "Pun-based commentary should be generated when farkling. It can be a bit aggressive." (`page/puns.js`, written lines, so it costs nothing and works offline). "When all dice can be scored and you can roll again, it should say '…and rolling!' on the roll button".
 Our own guesses, not confirmed: three 1s are 300, 3s to 6s follow the pattern of the 2s, a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
+- The game is known as the "Schratz edition" (the owner's words). The name is on the first screen, the tab, the link preview and the invite.
 - Rules go in `page/engine.js` only. The page, the server and the score card all read from it.
 - No build step and no libraries in the page. Players have no accounts and must be able to join from a link.
 - Dice are rolled and turns are checked on the server. Never trust the page for either.

@@ -290,7 +290,7 @@
     );
     if (site && myKey && games.length) out.push(fold('move', 'Use another phone', h('p', null, 'This phone remembers who you are. To play the same games on another phone or browser, open your own link there. Keep it to yourself, since anyone with it can take your turns.'), copyBox('me', 'Copy my link', location.origin + '/#me-' + myKey)));
     return [!site && header(false), h('div', { class: 'home' },
-      h('div', { class: 'hero' }, h('div', { svg: heroArt() }), h('h1', null, 'Farkle'), h('p', null, 'Roll, keep what scores, and stop before your luck does.')),
+      h('div', { class: 'hero' }, h('div', { svg: heroArt() }), h('h1', null, 'Farkle'), h('p', { class: 'edition' }, 'Schratz edition'), h('p', null, 'Roll, keep what scores, and stop before your luck does.')),
       h('div', { class: 'side' }, out.filter(Boolean), h('section', null, h('h2', null, 'How it works'), rules())),
       h('section', { class: 'all' }, h('h2', null, 'What scores'), combos()))];
   }
@@ -336,7 +336,7 @@
       h('p', { class: 'msg' + (ui.bad ? ' bad' : ''), id: 'msg' }, ui.msg || (inIt && !host ? `${g.players.find((p) => p.id === g.host)?.name || 'The host'} starts the game.` : full && !inIt ? 'This game is full.' : '')),
       !inIt && !full && btn('join', 'Join', joinNow, 'full', ui.busy || ui.readOnly),
       host && !alone && startBtn,
-      inIt && copyBox('invite', 'Copy an invite', `Join my game of Farkle: ${gameLink() || 'open the Farkle page and look under Open to join'}`, alone ? 'full' : 'alt full'),
+      inIt && copyBox('invite', 'Copy an invite', `Join my game of Farkle, the Schratz edition: ${gameLink() || 'open the Farkle page and look under Open to join'}`, alone ? 'full' : 'alt full'),
       inIt && h('p', { class: 'soft small' }, site ? 'Send it to everyone who should play. They open the link and type a name.' : 'Each person has to be added to this page in Share before the invite works for them.'),
       host && alone && startBtn,
       inIt && sureBtn('leave', g.players.length > 1 ? 'Leave this game' : 'Delete this game', g.players.length > 1 ? 'Tap again to leave' : 'Tap again to delete', () => act({ do: 'leave' }, { home: true }))];
