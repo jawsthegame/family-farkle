@@ -4,6 +4,10 @@
   const OPEN_WAIT = 24 * 3600 * 1000; // how long a turn sits before another player may skip it
   const MAX_PLAYERS = 8;
   const LOG_MAX = 60;
+  const CHAT_MAX = 100; // messages kept per game
+  const SAY_MAX = 200;  // letters in one message
+  // Reactions players can send. The second word is how it moves on the other screens (see .fx in index.html).
+  const REACTIONS = { '😂': 'shake', '🔥': 'rise', '👏': 'clap', '🐔': 'run', '💩': 'drop', '😭': 'rain' };
   const DICE = 5;       // the family plays with five. Games also work with six (rules.dice), which adds the six dice sets below.
   const OPEN = 750;     // points needed in one turn to get on the board
 
@@ -166,10 +170,11 @@
 
   // Names lose anything that can't be seen (blank letters, marks that turn text around), so nobody shows up nameless.
   const cut = (s, n) => { let out = ''; for (const c of s) { if (out.length + c.length > n) break; out += c; } return out; }; // never splits an emoji
-  function cleanName(s) {
-    const n = cut(String(s || '').replace(/\s+/g, ' ').replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u115f\u1160\u2800\u3164\uffa0]/gu, '').trim(), 16).trim();
-    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(n) ? n : '';
+  function clean(s, n) {
+    const t = cut(String(s || '').replace(/\s+/g, ' ').replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u115f\u1160\u2800\u3164\uffa0]/gu, '').trim(), n).trim();
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(t) ? t : '';
   }
+  const cleanName = (s) => clean(s, 16), cleanSay = (s) => clean(s, SAY_MAX);
   const newPlayer = (id, name) => ({ id, name: cleanName(name) || 'Player', score: 0, farkles: 0, left: false });
 
   function create({ id, name, target = 10000, open = OPEN, dice = DICE, now }) {
@@ -355,7 +360,35 @@
     g.players = who.map((p) => newPlayer(p.id, p.name));
     g.status = 'playing';
     g.turn = freshTurn(first % who.length, now);
+    g.again = true;
+    if (g0.chat) g.chat = copy(g0.chat).map((m) => ({ ...m, k: 0 })); // the trash talk goes on
     return g;
+  }
+
+  // Trash talk and reactions. They leave rev alone, so they never get in the way of someone's roll. `talk` counts them instead,
+  // and each one keeps its number (k), so a phone can tell which are new to it.
+  function post(g0, p, m, now) {
+    const g = copy(g0);
+    g.talk = (g.talk || 0) + 1;
+    g.chat = [...(g.chat || []), { id: p.id, name: p.name, ...m, at: now, k: g.talk }];
+    const fx = g.chat.filter((x) => x.fx);
+    if (fx.length > CHAT_MAX / 4) g.chat.splice(g.chat.indexOf(fx[0]), 1); // so reactions can't push out what was said
+    g.chat = g.chat.slice(-CHAT_MAX);
+    return g;
+  }
+  const talker = (g, id) => g.players.find((x) => x.id === id && !x.left) || no('gone', 'Only players in this game can talk here.');
+  function react(g, id, fx, now) {
+    const p = talker(g, id);
+    if (!Object.keys(REACTIONS).includes(fx)) no('move', 'That is not a reaction.');
+    if ((g.chat || []).filter((m) => m.fx && m.id === id && now - m.at < 10000).length >= 8) no('slow', 'Easy. Give them a second to enjoy that.');
+    return post(g, p, { text: '', fx }, now);
+  }
+  function say(g0, id, text, now) {
+    const p = talker(g0, id), said = cleanSay(text), theirs = (g0.chat || []).filter((m) => m.id === id && !m.fx), last = theirs[theirs.length - 1];
+    if (!said) no('empty', 'Type something first.');
+    if (last && last.text === said && now - last.at < 20000) return g0; // sent twice by a bad connection
+    if (theirs.length >= 5 && now - theirs[theirs.length - 5].at < 10000) no('slow', 'Easy. Give them a second to read that.');
+    return post(g0, p, { text: said }, now);
   }
 
   // Every move as plain data, so a page or a server can make it: { do: 'roll', pick: [0, 3] } and so on.
@@ -368,11 +401,13 @@
       case 'leave': return remove(g, who, who, now);
       case 'remove': return remove(g, cmd.who, who, now);
       case 'skip': return skip(g, who, now);
+      case 'say': return say(g, who, cmd.text, now);
+      case 'react': return react(g, who, cmd.fx, now);
       default: return no('move', 'That is not a move.');
     }
   }
-  // Joining and leaving are fine even if someone else moved a moment ago. Everything else is not.
-  const anyRev = (cmd) => ['join', 'leave', 'remove'].includes(cmd && cmd.do);
+  // Joining, leaving and talking are fine even if someone else moved a moment ago. Everything else is not.
+  const anyRev = (cmd) => ['join', 'leave', 'remove', 'say', 'react'].includes(cmd && cmd.do);
 
   // Points the current player still needs to go in front, during the last round.
   function toBeat(g) {
@@ -381,7 +416,7 @@
     return Math.max(...active(g).filter((p) => p.id !== me.id).map((p) => p.score)) + 1 - me.score;
   }
 
-  const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, create, join, start, roll, bank,
+  const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, cleanSay, SAY_MAX, REACTIONS, create, join, start, roll, bank,
     bankBlock, remove, skip, canSkip, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;

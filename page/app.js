@@ -12,6 +12,10 @@
   const recall = (k) => { try { return localStorage.getItem('farkle.' + k) ?? mem[k] ?? ''; } catch { return mem[k] ?? ''; } };
   const keep = (k, v) => { mem[k] = v; try { localStorage.setItem('farkle.' + k, v); } catch { /* memory only */ } };
 
+  // The same, kept for each game: how far this phone has read, and who it has seen get on the board.
+  const perGame = (k) => { try { const m = JSON.parse(recall(k)); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
+  const keepFor = (k, id, v) => { const { [id]: was, ...rest } = perGame(k); if (JSON.stringify(was) !== JSON.stringify(v)) keep(k, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(-60), [id, v]]))); };
+
   const ui = {
     view: 'home', id: null, game: null, sel: [], net: 'wait', readOnly: false, games: null, late: false,
     busy: false, shake: false, msg: '', bad: false, sure: '', open: {}, drawn: 0, fresh: 0, copied: '',
@@ -57,7 +61,8 @@
   // ---- moving between screens ----------------------------------------------
 
   function go(view, id = null) {
-    stopWatch?.(); stopList?.(); stopWatch = stopList = null;
+    stopWatch?.(); stopList?.(); stopWatch = stopList = null; endParty(); fxStage.replaceChildren();
+    if (id !== ui.id) { talk.box.value = ''; talk.drawn = ''; talkSay(''); }
     Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false });
     const want = view === 'game' ? (id === 'phone' ? 'one-phone' : 'game-' + id) : view === 'new' ? 'new-game' : 'games';
     if (location.hash.slice(1) !== want && !(want === 'games' && !location.hash)) { try { location.hash = want; } catch { /* the page still works */ } }
@@ -83,7 +88,7 @@
     stopList = online.list((rows, cached) => {
       ui.games = rows;
       if (!cached) ui.late = false;
-      const now = JSON.stringify(rows.map((r) => [r.id, r.g.rev]));
+      const now = JSON.stringify(rows.map((r) => [r.id, r.g.rev, r.g.talk]));
       if (ui.view === 'home' && now !== ui.listed) { ui.listed = now; render(); }
     }, () => { ui.games = ui.games || []; if (ui.view === 'home') render(); });
   }
@@ -101,8 +106,11 @@
     ui.missing = !g;
     if (g && ui.game && g.rev < ui.game.rev) return;
     const same = g && ui.game && g.rev === ui.game.rev;
+    if (same && (g.talk || 0) < (ui.game.talk || 0)) return;
+    if (g) hearTalk(ui.game ? ui.game.talk || 0 : perGame('read')[ui.id] ?? (g.again ? 0 : null), g);
     ui.game = g;
-    if (same) return;
+    if (same) return talk.el.parentNode === app ? drawTalk(g) : render(); // only something new to read, so leave the rest of the screen alone
+    if (g) checkBoard(g);
     if (ui.game) { ui.sel = g.turn?.dice && mine(g) ? g.turn.dice.map((_, i) => i).filter((i) => F.isHeld(g.turn, i)) : []; ui.sure = ''; } // held dice stay picked until let go
     if (g?.last && !(ui.id !== 'phone' && ui.drawn === 0)) announce(g);
     render();
@@ -110,6 +118,125 @@
   function announce(g) {
     const n = g.players[g.last.p].name;
     live.textContent = g.last.k === 'farkle' ? `${n} farkled and lost ${g.last.n} points. ${FarklePuns.pun(g)}` : `${n} banked ${g.last.n} points.`;
+  }
+
+  // ---- trash talk ----------------------------------------------------------
+  // These parts are made once and stay on the page, so typing isn't interrupted when someone else rolls.
+
+  const talk = { list: h('ul', { class: 'said', id: 'said', tabindex: '0', 'aria-label': 'Trash talk' }), box: h('input', { type: 'text', id: 'say', maxlength: String(F.SAY_MAX), autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Say it to their face', 'aria-label': 'Your trash talk' }), bad: h('p', { class: 'msg bad', id: 'say-bad', hidden: true }), drawn: '', busy: '' };
+  talk.form = h('form', { class: 'say', onsubmit: (e) => { e.preventDefault(); sendTalk(); } }, talk.box, h('button', { class: 'btn', id: 'send', type: 'submit' }, 'Send'));
+  talk.fx = h('div', { class: 'fxs', role: 'group', 'aria-label': 'Send a reaction' }, Object.keys(F.REACTIONS).map((e, i) => h('button', { type: 'button', id: 'fx-' + i, 'aria-label': 'Send ' + e, onclick: () => sendFx(e) }, e)));
+  talk.el = h('section', { class: 'talk', id: 'talk' }, h('h2', null, 'Trash talk'), talk.fx, talk.list, talk.bad, talk.form);
+  const talkSay = (t) => { talk.bad.textContent = t; talk.bad.hidden = !t; if (t) live.textContent = t; };
+
+  function talkBox(g) {
+    if (ui.id === 'phone') return null; // they're in the same room
+    const can = !ui.readOnly && F.active(g).some((p) => p.id === me);
+    if (!can && !g.chat?.length) return null;
+    talk.form.hidden = talk.fx.hidden = !can;
+    drawTalk(g);
+    return talk.el;
+  }
+  function drawTalk(g) {
+    const chat = g.chat || [], now = [ui.id, g.talk, chat.length, Math.floor(Date.now() / 60000)].join();
+    if (!document.hidden) keepFor('read', ui.id, g.talk || 0);
+    if (now === talk.drawn) return;
+    const l = talk.list, atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 40, was = l.scrollTop;
+    talk.drawn = now;
+    const rows = []; // reactions in a row from one person share a line
+    for (const m of chat) { const r = rows[rows.length - 1]; if (m.fx && r?.fx && r.id === m.id) r.fx += m.fx; else rows.push({ ...m }); }
+    l.replaceChildren(...(rows.length ? rows.map((m) => h('li', { class: (m.id === me ? 'mine' : '') + (m.fx ? ' just-fx' : '') }, h('b', null, m.id === me ? 'You' : m.name), m.fx ? h('span', { class: 'fx-line' }, m.fx) : [h('span', { class: 'when' }, ago(m.at)), h('p', null, m.text)])) : [h('li', { class: 'none' }, 'Nothing yet. Someone has to start it.')]));
+    const down = () => { l.scrollTop = atEnd ? l.scrollHeight : was; };
+    down(); requestAnimationFrame(down); // again once it is on the page
+  }
+  // What the others said or sent since `since`. Reactions that came while this phone was away play when it opens the game.
+  function hearTalk(since, g) {
+    const fresh = Number.isInteger(since) ? (g.chat || []).filter((m) => m.k > since && m.id !== me) : [];
+    if (!fresh.length) return;
+    live.textContent = fresh.slice(-5).map((m) => (m.fx ? `${m.name} sent ${m.fx}` : `${m.name} says: ${m.text}`)).join('. ');
+    fresh.filter((m) => m.fx).slice(-6).forEach((m, i) => { const id = ui.id; setTimeout(() => { if (ui.id === id) playFx(m.fx, m.name); }, 100 + i * 700); });
+  }
+
+  const fxStage = document.getElementById('fx');
+  // A reaction flies over the screen: a few copies, the first with the sender's name.
+  function playFx(fx, name) {
+    const how = Object.keys(F.REACTIONS).includes(fx) && F.REACTIONS[fx];
+    if (!how) return; // one that has since been taken off the list
+    const some = matchMedia('(prefers-reduced-motion: reduce)').matches || how === 'run' ? 1 : how === 'clap' || how === 'shake' ? 3 : 7;
+    const el = h('div', { class: 'fx ' + how }, Array.from({ length: some }, (_, i) => h('span', { style: `--x:${Math.round(some === 1 ? 50 : 12 + (76 * i) / (some - 1))}%;--late:${((i * 37) % 60) * 10}ms;--turn:${((i * 53) % 50) - 25}deg` }, h('i', null, fx))), h('b', null, name));
+    fxStage.append(el);
+    while (fxStage.children.length > 6) fxStage.firstChild.remove();
+    setTimeout(() => el.remove(), 3000);
+  }
+  async function sendFx(fx) {
+    const { id, game } = ui;
+    if (!game) return;
+    talkSay(''); playFx(fx, 'You');
+    try { const next = await store().move(id, game.rev, me, { do: 'react', fx }); if (ui.id === id) show(next); }
+    catch (e) { if (ui.id === id) talkSay(e instanceof F.GameError ? e.message : 'That may not have sent. Check your connection and try again.'); }
+  }
+  async function sendTalk() {
+    const typed = talk.box.value, text = F.cleanSay(typed), { id, game } = ui;
+    if (!text || talk.busy === id || !game) return;
+    talk.busy = id; talkSay('');
+    try {
+      const next = await store().move(id, game.rev, me, { do: 'say', text });
+      if (ui.id !== id) return;
+      if (talk.box.value === typed) talk.box.value = '';
+      show(next);
+      talk.list.scrollTop = talk.list.scrollHeight;
+    } catch (e) { if (ui.id === id) talkSay(e instanceof F.GameError ? e.message : 'That may not have sent. Check your connection and try again.'); }
+    finally { if (talk.busy === id) talk.busy = ''; }
+  }
+
+  // ---- getting on the board ------------------------------------------------
+
+  // Someone's first points get a party, on every phone, once. A phone that was away sees it the next time it opens the game.
+  function checkBoard(g) {
+    if (g.status === 'lobby') return keepFor('board', ui.id, []);
+    const known = perGame('board')[ui.id] ?? (g.again ? [] : null), on = g.players.filter((p) => p.score > 0);
+    keepFor('board', ui.id, on.map((p) => p.id));
+    const fresh = Array.isArray(known) ? on.filter((p) => !known.includes(p.id) && !p.left) : [];
+    if (fresh.length) party(fresh);
+  }
+  const stage = document.getElementById('party');
+  let partyTimer = 0, partyRun = 0;
+  function endParty() { clearTimeout(partyTimer); cancelAnimationFrame(partyRun); stage.hidden = true; stage.replaceChildren(); }
+  function party(who) {
+    endParty();
+    const you = ui.id !== 'phone' && who.some((p) => p.id === me), names = list([...(you ? ['You'] : []), ...who.filter((p) => !(you && p.id === me)).map((p) => p.name)]);
+    const line = `${names} ${you || who.length > 1 ? 'are' : 'is'} on the board!`, pts = who.length === 1 ? `${num(who[0].score)} points and off to the races` : 'Now it gets interesting';
+    const art = h('canvas'), box = h('div', { class: 'yay' }, h('p', { class: 'yay-name' }, names), h('p', { class: 'yay-board' }, `${you || who.length > 1 ? 'are' : 'is'} on the board!`), h('p', { class: 'yay-pts' }, pts));
+    stage.append(art, box); stage.hidden = false;
+    setTimeout(() => { live.textContent = line; }, 50); // after the line about banking
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti(art);
+    partyTimer = setTimeout(endParty, 4600);
+  }
+  function confetti(art) {
+    const W = innerWidth, H = innerHeight, x = art.getContext('2d'), sharp = Math.min(2, devicePixelRatio || 1);
+    if (!x) return;
+    art.width = W * sharp; art.height = H * sharp; x.scale(sharp, sharp);
+    const tones = ['#ff6a4d', '#ffd84a', '#fff', '#7fe3e0', '#ff9fc2'], r = Math.random, power = Math.sqrt(H) * 0.62;
+    // Two cannons in the bottom corners, then a shower from the top.
+    const bits = Array.from({ length: 220 }, (_, i) => {
+      const side = i % 2, shot = i < 140;
+      return { x: shot ? (side ? W + 10 : -10) : r() * W, y: shot ? H * 0.92 : -20 - r() * H * 0.5, vx: shot ? (side ? -1 : 1) * (2 + r() * W * 0.016) : r() * 2 - 1, vy: shot ? -power * (0.6 + r() * 0.6) : 2 + r() * 2,
+        wait: shot ? (i % 4 > 1 ? 500 : 0) + r() * 200 : 700, w: 7 + r() * 8, h: 5 + r() * 9, a: r() * 7, va: r() * 0.3 - 0.15, flip: r() * 7, tone: tones[i % tones.length], round: i % 5 === 0 };
+    });
+    let t0 = 0, last = 0;
+    const draw = (t) => {
+      t0 = t0 || t; const gone = t - t0, k = Math.min(3, (t - (last || t)) / 16.7); last = t;
+      x.clearRect(0, 0, W, H); x.globalAlpha = Math.max(0, Math.min(1, (4500 - gone) / 700));
+      for (const b of bits) {
+        if (gone < b.wait) continue;
+        b.vy = Math.min(b.vy + 0.32 * k, 5.5); b.vx *= 1 - 0.012 * k; b.x += (b.vx + Math.sin(b.flip) * 0.7) * k; b.y += b.vy * k; b.a += b.va * k; b.flip += 0.12 * k;
+        x.save(); x.translate(b.x, b.y); x.rotate(b.a); x.scale(1, Math.cos(b.flip)); x.fillStyle = b.tone;
+        if (b.round) { x.beginPath(); x.arc(0, 0, b.w / 2, 0, 7); x.fill(); } else x.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+        x.restore();
+      }
+      if (gone < 4500) partyRun = requestAnimationFrame(draw);
+    };
+    partyRun = requestAnimationFrame(draw);
   }
 
   // ---- moves ---------------------------------------------------------------
@@ -247,6 +374,8 @@
     else if (g.status === 'over') { const w = g.players.find((p) => p.id === g.winner); sub = `${w ? w.name : 'Nobody'} won, ${ago(g.updated)}`; side = w ? num(w.score) : ''; }
     else if (cur.id === me) { sub = `Your turn, since ${ago(g.turn.at)}`; side = 'Play'; cls = 'now'; }
     else { sub = `${cur.name}'s turn, since ${ago(g.turn.at)}`; side = my && !my.left ? num(my.score) : 'Watch'; }
+    const unread = my && !my.left ? (g.talk || 0) - (perGame('read')[id] || 0) : 0;
+    if (unread > 0) sub += `. ${unread} new in the trash talk`;
     return h('li', null, h('button', { type: 'button', class: cls, id: 'g-' + id, onclick: () => go('game', id) }, h('b', null, title), h('span', null, sub), h('i', null, side)));
   }
 
@@ -339,6 +468,7 @@
       inIt && copyBox('invite', 'Copy an invite', `Join my game of Farkle, the Schratz edition: ${gameLink() || 'open the Farkle page and look under Open to join'}`, alone ? 'full' : 'alt full'),
       inIt && h('p', { class: 'soft small' }, site ? 'Send it to everyone who should play. They open the link and type a name.' : 'Each person has to be added to this page in Share before the invite works for them.'),
       host && alone && startBtn,
+      talkBox(g),
       inIt && sureBtn('leave', g.players.length > 1 ? 'Leave this game' : 'Delete this game', g.players.length > 1 ? 'Tap again to leave' : 'Tap again to delete', () => act({ do: 'leave' }, { home: true }))];
   }
 
@@ -401,6 +531,7 @@
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
       !inIt && site && h('p', { class: 'plain' }, 'You are watching this game. If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.'),
+      talkBox(g),
       extras(g, inIt)];
   }
 
@@ -424,6 +555,7 @@
       h('p', { class: 'msg' + (ui.bad ? ' bad' : ''), id: 'msg' }, ui.msg),
       inIt && F.active(g).length > 1 && !ui.readOnly && btn('again', g.next ? 'Go to the next game' : 'Play again', again, 'full', ui.busy),
       btn('home', 'Back to games', () => go('home'), 'alt full'),
+      talkBox(g),
       extras(g, inIt),
       !one && g.host === me && sureBtn('delete', 'Delete this game', 'Tap again to delete', drop)];
   }
@@ -441,8 +573,12 @@
     const at = document.activeElement, fid = at && app.contains(at) ? at.id : '', caret = fid && at.type === 'text' ? [at.selectionStart, at.selectionEnd] : null;
     const kids = ui.view === 'home' ? home() : ui.view === 'new' ? newGame() : gameView();
     app.className = ui.view === 'home' ? 'wide' : '';
-    app.replaceChildren(...kids.flat(3).filter((x) => x && x !== true));
-    if (fid) { const el = document.getElementById(fid); if (el && !el.disabled) { el.focus({ preventScroll: true }); if (caret) el.setSelectionRange(...caret); } }
+    const all = kids.flat(3).filter((x) => x && x !== true), stay = all.indexOf(talk.el);
+    if (stay >= 0 && talk.el.parentNode === app) { // draw around the chat, so the keyboard stays up
+      for (const c of [...app.childNodes]) if (c !== talk.el) c.remove();
+      talk.el.before(...all.slice(0, stay)); talk.el.after(...all.slice(stay + 1));
+    } else app.replaceChildren(...all);
+    if (fid && document.activeElement !== at) { const el = document.getElementById(fid); if (el && !el.disabled) { el.focus({ preventScroll: true }); if (caret) el.setSelectionRange(...caret); } }
     throwDice();
   }
 

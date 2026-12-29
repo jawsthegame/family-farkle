@@ -29,11 +29,12 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
   const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
 
   return {
-    list: (me) => ({ games: db.gamesOf(me) }),
+    list: (me) => ({ games: db.gamesOf(me).map(({ id, g: { chat, ...g } }) => ({ id, g })) }), // what was said only goes with the game itself
 
-    read(id, rev) {
+    // A page from before there was a chat doesn't say how far it has read (talk), so it only hears about moves.
+    read(id, rev, talk) {
       const g = load(id);
-      return g.rev === rev ? { same: true } : { g };
+      return g.rev === rev && (talk === undefined || (g.talk || 0) === talk) ? { same: true } : { g };
     },
 
     // Whose private link this is, so a page can ask before it becomes that person.
@@ -130,7 +131,7 @@ export async function handle(req, core) {
       return json({ me: await personOf(key), key }, 200, setKey(key)); // also keeps the cookie from running out
     }
     if (path[0] === 'games' && path.length <= 2) {
-      if (path.length === 2 && !body) return json(core.read(path[1], Number(url.searchParams.get('rev'))));
+      if (path.length === 2 && !body) return json(core.read(path[1], Number(url.searchParams.get('rev')), url.searchParams.has('talk') ? Number(url.searchParams.get('talk')) : undefined));
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
       const me = await personOf(key);
       if (path.length === 2) return json(core.act(me, path[1], body));

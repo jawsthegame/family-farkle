@@ -104,6 +104,47 @@ section{display:grid;gap:10px}
 .notice{background:var(--sun);color:var(--sun-ink);border-radius:14px;padding:10px 14px;font-weight:700}
 .plain{background:var(--deep);border-radius:14px;padding:12px 14px;display:grid;gap:8px}
 
+.said{display:grid;gap:8px;align-content:start;max-height:260px;overflow-y:auto;overscroll-behavior:contain;background:var(--deep);border-radius:14px;padding:12px}
+.said li{justify-self:start;max-width:88%;background:var(--bg);border-radius:12px;padding:7px 12px 8px;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+.said .mine{justify-self:end;background:var(--sun);color:var(--sun-ink)}
+.said b{font-weight:800;font-size:14px;overflow-wrap:anywhere}
+.said .when{font-size:13px;opacity:.85}
+.said p{flex-basis:100%;overflow-wrap:anywhere;line-height:1.35}
+.said .none{background:none;padding:0;color:var(--soft)}
+.say{display:flex;gap:8px}
+.say input{flex:1}
+.say .btn{flex:none}
+
+.said .just-fx{align-items:center;padding:3px 12px}
+.fx-line{font-size:22px;line-height:1.35;overflow-wrap:anywhere}
+.fxs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.fxs button{min-height:48px;padding:0;border:0;border-radius:12px;background:var(--deep);box-shadow:inset 0 0 0 2px var(--line);font-size:25px;line-height:1;transition:transform .12s}
+.fxs button:active{transform:scale(1.25)}
+
+#fx{position:fixed;inset:0;z-index:9;pointer-events:none;overflow:hidden}
+.fx{position:absolute;inset:0}
+.fx span{position:absolute;left:var(--x);top:0;height:100%;width:0;display:grid;grid-template-columns:0;justify-content:center;justify-items:center}
+.fx i{grid-area:1/1;align-self:start;font-style:normal;font-size:clamp(52px,16vw,84px);line-height:1;width:max-content;opacity:0;animation:2.2s var(--late) both}
+.fx b{position:absolute;left:50%;top:18%;transform:translateX(-50%);max-width:86vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:var(--die-ink);border-radius:99px;padding:6px 16px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.3);animation:tag 2.8s both}
+.fx.rise i{animation-name:rise}.fx.drop i{animation-name:drop}.fx.rain i{animation-name:rain}.fx.shake i{animation-name:shake}.fx.clap i{animation-name:clap}
+.fx.run i{animation:run 2.6s linear both}
+@keyframes tag{0%{opacity:0;transform:translateX(-50%) scale(.4)}10%,80%{opacity:1;transform:translateX(-50%)}100%{opacity:0;transform:translateX(-50%)}}
+@keyframes rise{0%{opacity:0;transform:translateY(105vh) rotate(var(--turn))}15%{opacity:1}70%{opacity:1}100%{opacity:0;transform:translateY(12vh) scale(1.3) rotate(calc(var(--turn)*-1))}}
+@keyframes drop{0%{opacity:1;transform:translateY(-20vh) rotate(var(--turn))}45%{opacity:1;transform:translateY(72vh) scale(1,1)}52%{transform:translateY(75vh) scale(1.45,.55)}62%{transform:translateY(68vh) scale(.9,1.12)}72%,88%{opacity:1;transform:translateY(72vh)}100%{opacity:0;transform:translateY(72vh)}}
+@keyframes rain{0%{opacity:0;transform:translateY(-15vh)}12%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translateY(95vh)}}
+@keyframes shake{0%{opacity:0;transform:translateY(40vh) scale(.2)}14%{opacity:1;transform:translateY(36vh) scale(1.3) rotate(-18deg)}28%{transform:translateY(38vh) scale(1.1) rotate(18deg)}42%{transform:translateY(36vh) scale(1.25) rotate(-18deg)}56%{transform:translateY(38vh) scale(1.1) rotate(18deg)}70%{opacity:1;transform:translateY(36vh) scale(1.25) rotate(-12deg)}100%{opacity:0;transform:translateY(30vh) scale(1.6)}}
+@keyframes clap{0%{opacity:0;transform:translateY(40vh) scale(.3)}12%,36%,60%{opacity:1;transform:translateY(38vh) scale(1.45)}24%,48%,72%{opacity:1;transform:translateY(38vh) scale(.95)}100%{opacity:0;transform:translateY(38vh) scale(.95)}}
+@keyframes run{0%{opacity:1;transform:translate(65vw,46vh) rotate(0)}10%{transform:translate(50vw,42vh) rotate(-14deg)}20%{transform:translate(37vw,46vh) rotate(8deg)}30%{transform:translate(24vw,42vh) rotate(-14deg)}40%{transform:translate(11vw,46vh) rotate(8deg)}50%{transform:translate(-2vw,42vh) rotate(-14deg)}60%{transform:translate(-15vw,46vh) rotate(8deg)}70%{transform:translate(-28vw,42vh) rotate(-14deg)}80%{transform:translate(-41vw,46vh) rotate(8deg)}90%{transform:translate(-54vw,42vh) rotate(-14deg)}100%{opacity:1;transform:translate(-68vw,46vh)}}
+
+#party{position:fixed;inset:0;z-index:10;pointer-events:none;overflow:hidden;display:grid;place-items:center;background:rgba(3,30,33,.62);animation:lights 4.6s both}
+#party canvas{position:absolute;inset:0;width:100%;height:100%}
+.yay{position:relative;text-align:center;width:min(94vw,620px);background:var(--sun);color:var(--sun-ink);border:6px solid #fff;border-radius:28px;padding:26px 14px 24px;box-shadow:0 14px 0 #b8911a,0 26px 60px rgba(0,0,0,.5);transform:rotate(-4deg);animation:yay 4.6s both}
+.yay-name{font:400 clamp(38px,12vw,72px)/1.02 var(--show);overflow-wrap:anywhere;color:#a92d13}
+.yay-board{font:400 clamp(28px,8.6vw,52px)/1.1 var(--show)}
+.yay-pts{margin-top:10px;font-weight:800;font-size:18px}
+@keyframes lights{0%,100%{opacity:0}5%,88%{opacity:1}}
+@keyframes yay{0%{transform:scale(.1) rotate(-40deg)}9%{transform:scale(1.18) rotate(5deg)}14%{transform:scale(.95) rotate(-7deg)}19%,40%{transform:rotate(-4deg)}46%{transform:scale(1.07) rotate(1deg)}52%,86%{transform:rotate(-4deg)}100%{transform:translateY(-60vh) rotate(8deg)}}
+
 details{border-top:2px solid var(--line)}
 details:last-of-type{border-bottom:2px solid var(--line)}
 summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:800;cursor:pointer;list-style:none}
@@ -143,11 +184,13 @@ input::placeholder{color:var(--soft);opacity:.8}
  .combos{grid-template-columns:1fr 1fr}
 }
 @media(max-height:700px) and (max-width:600px){.die{max-width:76px}.dice{max-width:290px;gap:10px 14px}.tray{padding:14px 12px 12px;gap:8px}#app{gap:12px}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.fx i{opacity:1;transform:translateY(38vh)}}
 </style>
 </head>
 <body>
 <main id="app"><h1>Farkle</h1><p>Getting the dice out.</p></main>
+<div id="fx" aria-hidden="true"></div>
+<div id="party" aria-hidden="true" hidden></div>
 <div id="live" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
 <script src="engine.js"></script>
 <script src="store.js"></script>

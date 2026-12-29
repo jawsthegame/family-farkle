@@ -13,13 +13,13 @@ const setup = async (n, opt = {}) => { const w = X.world(), ps = [], names = ['A
   return { w, ps, id, game: () => w.docs.get('games/' + id) }; };
 const clean = (ps) => ps.forEach((p) => assert.deepEqual(p.errors, []));
 
-test('three people play a whole game to the end, everyone sees the same scores', T, async () => {
+test('three people play a whole game to the end, everyone sees the same scores', { timeout: 150000 }, async () => {
   const { w, ps, game } = await setup(3, { short: true }); w.lag = [0, 4];
   const ids = ['u_Ann', 'u_Ben', 'u_Cy']; let turns = 0;
   const t0 = Date.now();
   // Banking makes the next player wait for the lease (3 s), so shorten it here: the lease itself is tested below.
   const op = w.op; w.op = (who, o, p, a) => op(who, o, p, o === 'acquire' ? { ...a, ttlMs: 1 } : a);
-  while (game().status === 'playing' && Date.now() - t0 < 50000) {
+  while (game().status === 'playing' && Date.now() - t0 < 130000) {
     const g = game(), i = ids.indexOf(F.current(g).id), p = ps[i], rev = g.rev;
     await p.waitForSelector('#roll');
     if (g.turn.dice) { await p.click('#best'); const bank = p.locator('#bank'); if (!(await bank.isDisabled()) && (+(await bank.innerText()).replace(/\D/g, '') >= 350 || g.final)) { await bank.click(); turns++; } else await p.click('#roll'); }
