@@ -78,10 +78,12 @@
         return next;
       },
       async remove(id) {
-        const snap = await ref(id).get(), prev = snap.exists && snap.data().prev;
+        const snap = await ref(id).get(), { prev = null, next = null } = snap.exists && sane(snap.data()) ? snap.data() : {};
         await ref(id).delete();
-        // The game before this one stops pointing here, so its lobby opens again.
-        if (typeof prev === 'string' && /^[a-z]{4,12}$/.test(prev)) await locked(prev, (g) => (g.next === id ? { ...g, next: null, rev: g.rev + 1 } : g)).catch(() => {});
+        // The game before this one now points at the game after it. Without one, its lobby opens again.
+        const after = !!prev && !!next && (await ref(next).get()).exists;
+        if (prev) await locked(prev, (g) => (g.next === id ? { ...g, next: after ? next : null, rev: g.rev + 1 } : g)).catch(() => {});
+        if (after) await locked(next, (g) => (g.prev === id ? { ...g, prev } : g)).catch(() => {});
       },
       watch: (id, cb, fail) => ref(id).onSnapshot((s) => {
         if (!s.exists) { if (!s.metadata.fromCache) cb(null); return; }

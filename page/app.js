@@ -341,7 +341,7 @@
 
   async function drop() {
     const id = ui.id;
-    try { await store().remove(id); go('home'); } catch (e) { fail(e); render(); }
+    try { await store().remove(id); if (ui.id === id) go('home'); } catch (e) { if (ui.id === id) { fail(e); render(); } }
   }
 
   function copyText(key, text) {

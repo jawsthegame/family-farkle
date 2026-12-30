@@ -18,6 +18,10 @@ test('someone in the lobby of a game sees it in their list, and keeps one seat i
   s.core.act('c', id, { do: 'leave' }); assert.equal(rows(s, 'seats'), 2); s.core.act('c', id, { do: 'join', name: 'Cy' }); s.core.act('b', id, { do: 'leave' }); s.core.act('b', id, { do: 'join', name: 'Ben' }); assert.equal(rows(s, 'seats'), 3);
   const next = s.core.act('a', id, { do: 'again' }).id; assert.deepEqual(s.db.get(next).players.map((p) => p.name), ['Ann', 'Cy', 'Ben']); assert.equal(s.core.act('c', id, { do: 'again' }).id, next); assert.equal(rows(s, 'seats'), 6); s.close(); });
 
+test('deleting a game in the middle joins up the games on either side of it', async () => {
+  const s = await site(), a = s.core.create('a', O).id; s.core.act('b', a, { do: 'join', name: 'Ben' }); s.core.act('a', a, { do: 'start', rev: 2 }); const next = (id) => { s.core.act('a', id, { do: 'draw' }); return s.core.act('a', id, { do: 'again' }).id; }, b = next(a), c = next(b);
+  s.core.act('a', b, { do: 'delete' }); assert.equal(s.db.get(a).next, c); assert.equal(s.db.get(c).prev, a); s.core.act('a', c, { do: 'draw' }); s.core.act('a', c, { do: 'delete' }); assert.equal(s.db.get(a).next, null); s.close(); });
+
 test('cleaning takes old games and games that never started, and leaves the rest', async () => {
   const s = await site(), at = (days) => { s.skew = days * DAY; }, start = (id) => { s.core.act('b', id, { do: 'join', name: 'B' }); s.core.act('a', id, { do: 'start', rev: 2 }); };
   const old = s.core.create('a', O).id; start(old); at(100); const kept = s.core.create('a', O).id; start(kept); const never = s.core.create('a', O).id; at(113); const waiting = s.core.create('a', O).id;

@@ -67,8 +67,10 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
         if (g.host !== me) no('host', 'Only the person who made the game can delete it.');
         if (g.status === 'playing') no('playing', 'A game that is still going can be left, not deleted.');
         db.del(id);
-        const before = g.prev && db.get(g.prev); // the game before this one stops pointing here, so its lobby opens again
-        if (before && before.next === id) db.put(g.prev, { ...before, next: null, rev: before.rev + 1 });
+        // The game before this one now points at the game after it. Without one, its lobby opens again.
+        const before = g.prev && db.get(g.prev), after = g.next && db.get(g.next);
+        if (before && before.next === id) db.put(g.prev, { ...before, next: after ? g.next : null, rev: before.rev + 1 });
+        if (after && after.prev === id) db.put(g.next, { ...after, prev: before ? g.prev : null });
         return { gone: true };
       }
       if (!F.anyRev(cmd) && g.rev !== cmd.rev) no('stale', 'The game moved on. Here is where it stands now.');
