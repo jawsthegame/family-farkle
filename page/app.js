@@ -63,7 +63,7 @@
   function go(view, id = null) {
     stopWatch?.(); stopList?.(); stopWatch = stopList = null; endParty(); fxStage.replaceChildren(); clearTimeout(filmTimer);
     if (id !== ui.id) { talk.box.value = ''; talk.drawn = ''; talkSay(''); }
-    ui.backTo = null;
+    ui.backTo = null; ui.called = false;
     Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false, film: null, seen: id ? perGame('seen')[id] ?? null : null });
     const want = view === 'game' ? (id === 'phone' ? 'one-phone' : 'game-' + id) : view === 'new' ? 'new-game' : 'games';
     if (location.hash.slice(1) !== want && !(want === 'games' && !location.hash)) { try { location.hash = want; } catch { /* the page still works */ } }
@@ -113,16 +113,13 @@
     if (g) hearTalk(ui.game ? ui.game.talk || 0 : perGame('read')[ui.id] ?? (g.again ? 0 : null), g);
     ui.game = g;
     if (quiet && talk.el.parentNode === app) return drawTalk(g); // only something new to read, so leave the rest of the screen alone
-    if (was && g && !same && !was.next && g.next && waits(g) && !ui.busy) { // the game they were waiting for. What they were typing comes along.
-      const typed = talk.busy === ui.id ? '' : talk.box.value, at = document.activeElement === talk.box;
-      go('game', g.next); talk.box.value = typed; ui.backTo = at ? talk.box : null;
-      return;
-    }
+    if (was && g && !was.next && g.next && waits(g)) ui.called = true; // the game they were waiting for
     if (was && g && (g.hall || 0) > (was.hall || 0)) { const came = F.waiting(g).filter((p) => p.id !== me && !waits(was, p.id)); if (came.length) live.textContent = `${list(came.map((p) => p.name))} ${came.length > 1 ? 'are' : 'is'} in the lobby.`; }
     if (same) return render();
     if (ui.game) { ui.sel = g.turn?.dice && mine(g) ? g.turn.dice.map((_, i) => i).filter((i) => F.isHeld(g.turn, i)) : []; if (!(ui.sure === 'draw' && g.status === 'playing' && Date.now() - ui.sureAt < 10000)) ui.sure = ''; } // held dice stay picked until let go
     if (g?.draw && was && !was.draw) live.textContent = drawLine(g);
     if (g && watchRolls(g)) return;
+    if (ui.called && moveOn()) return;
     if (g) checkBoard(g);
     if (g?.last && !(ui.id !== 'phone' && ui.drawn === 0)) announce(g);
     render();
@@ -139,13 +136,13 @@
     if (ui.id === 'phone') return false;
     if (ui.seen === null) saw(g.again && inHere(g) ? 0 : g.rev); // the first look at this game on this phone. A game after Play again plays from its start.
     const was = ui.film, from = was ? was.upTo : ui.seen;
-    let steps = (g.reel || []).filter((s) => s.r > from && g.players[s.p].id !== me);
-    while (!was && steps.length > CATCH_UP) {
+    let steps = [...(was ? was.steps.slice(1) : []), ...(g.reel || []).filter((s) => s.r > from && g.players[s.p].id !== me)];
+    while (steps.length > CATCH_UP) {
       const end = steps.findIndex((s) => s.k !== 'roll') + 1; // where the oldest turn stops
       if (!end || end === steps.length) break;
       steps = steps.slice(end);
     }
-    if (was) { was.steps.push(...steps); was.upTo = g.rev; ui.drawn = g.rev; return true; }
+    if (was) { was.steps = [...was.steps.slice(0, 1), ...steps]; was.upTo = g.rev; ui.drawn = g.rev; return true; }
     if (!steps.length) { saw(g.rev); return false; }
     ui.film = { steps, part: '', upTo: g.rev };
     ui.drawn = g.rev; // the dice tumble here, so not again afterwards
@@ -181,6 +178,7 @@
     if (ui.game.last && s?.k !== 'farkle') announce(ui.game);
     checkBoard(ui.game);
     render();
+    if (ui.called) { const id = ui.id; setTimeout(() => { if (ui.id === id && ui.called) moveOn(); }, 4000); } // time to see how it ended
   }
   // The game as it stood at the step being played, so the scores don't give away what comes next.
   function filmed(g) {
@@ -191,6 +189,14 @@
     return { ...g, status: 'playing', winner: null, turn, last: done ? { k: s.k, p: s.p, n: s.n, dice, kept, held } : null,
       final: g.final && later.some((x) => x.k === 'bank' && g.players[x.p].id === g.final.by) ? null : g.final,
       players: g.players.map((p, i) => ({ ...p, score: Math.max(0, p.score - sum(i, 'bank', (x) => x.n)), farkles: (p.farkles || 0) - sum(i, 'farkle', () => 1) })) };
+  }
+  // Into the next game from the lobby of this one. What they were typing comes along.
+  function moveOn() {
+    ui.called = false;
+    if (ui.busy || !ui.game?.next) return false;
+    const typed = talk.busy === ui.id ? '' : talk.box.value, at = document.activeElement === talk.box;
+    go('game', ui.game.next); talk.box.value = typed; ui.backTo = at ? talk.box : null;
+    return true;
   }
   function announce(g) {
     const n = g.players[g.last.p].name;
@@ -363,7 +369,9 @@
       if (ui.id !== id) return;
       ui.busy = ui.shake = false;
       if (home || next.status === 'gone') return go('home');
-      if (next.rev > (ui.game?.rev ?? 0)) show(next); else { show(next); render(); }
+      const newer = next.rev > (ui.game?.rev ?? 0);
+      show(next);
+      if (ui.id === id && (!newer || ui.film)) render();
     } catch (e) {
       if (ui.id !== id) return;
       ui.busy = ui.shake = false;
@@ -628,12 +636,12 @@
       else if (left === 0) msg = 'They all score. You can roll all your dice again.';
     }
     const film = ui.film, step = film?.steps[0], behind = film && (film.steps.length > 1 || mine(ui.game) || ui.game.status !== 'playing');
-    if (film) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
+    if (film && !ui.msg) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
     if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `Waiting for ${cur.name}.`;
     const best = my && t.dice ? F.bestChoice(t) : null;
     const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me);
     return [scoreboard(g),
-      need > 0 && h('p', { class: 'notice' }, `Last turn for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
+      need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last turn for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
         h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
@@ -641,7 +649,7 @@
       my && h('div', { class: 'act row' },
         t.dice && btn('bank', pts && !block ? `Bank ${num(total)}` : 'Bank', doBank, 'sun', ui.busy || !!jb.why || !!block),
         btn('roll', ui.shake ? 'Rolling' : !t.dice ? 'Roll the dice' : j.why ? 'Roll again' : left === 0 ? '…and rolling!' : `Roll ${left} ${left === 1 ? 'die' : 'dice'}`, doRoll, '', ui.busy || (!!t.dice && !!j.why))),
-      behind && btn('film-end', 'Skip ahead', endFilm, 'alt full'),
+      behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
