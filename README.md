@@ -36,6 +36,9 @@ Each game has a chat for its players, from the lobby to the end, and it carries 
 
 Someone's first points in a game get a banner and confetti on every phone, once.
 
+## Seeing each other's moves
+Every roll, keep and bank plays on everyone else's screen, one step at a time, even when the turn was over before their phone heard about it. Someone who was away sees the latest turns when they open the game, and can skip ahead. Each game keeps its latest 40 steps for this.
+
 ## Lobby
 Anyone who opens the link of a game that is going watches it live. If they type a name they are in its lobby: they can write in the trash talk, and they are in the next game when one of the players taps Play again. Their page then goes there by itself. The lobby holds 8. If the next game has no seat left, they stay in line for the one after. The person who made the game can take someone out of the lobby.
 
@@ -54,4 +57,4 @@ The person who made the game (or whoever it passed to, if they left) can end it 
 People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Search engines are asked to leave the site out, since it carries the family's name. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour, and the addresses are kept for about a day to count that. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
-`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
+`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`, `moves`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.

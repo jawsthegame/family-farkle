@@ -19,10 +19,10 @@
   const ui = {
     view: 'home', id: null, game: null, sel: [], net: 'wait', readOnly: false, games: null, late: false,
     busy: false, shake: false, msg: '', bad: false, sure: '', open: {}, drawn: 0, fresh: 0, copied: '',
-    ask: null,
+    ask: null, film: null, seen: null,
     form: { mode: 'own', names: ['', ''], target: 10000, open: F.OPEN },
   };
-  let stopWatch = null, stopList = null;
+  let stopWatch = null, stopList = null, filmTimer = 0;
 
   // ---- small helpers -------------------------------------------------------
 
@@ -61,10 +61,10 @@
   // ---- moving between screens ----------------------------------------------
 
   function go(view, id = null) {
-    stopWatch?.(); stopList?.(); stopWatch = stopList = null; endParty(); fxStage.replaceChildren();
+    stopWatch?.(); stopList?.(); stopWatch = stopList = null; endParty(); fxStage.replaceChildren(); clearTimeout(filmTimer);
     if (id !== ui.id) { talk.box.value = ''; talk.drawn = ''; talkSay(''); }
     ui.backTo = null;
-    Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false });
+    Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false, film: null, seen: id ? perGame('seen')[id] ?? null : null });
     const want = view === 'game' ? (id === 'phone' ? 'one-phone' : 'game-' + id) : view === 'new' ? 'new-game' : 'games';
     if (location.hash.slice(1) !== want && !(want === 'games' && !location.hash)) { try { location.hash = want; } catch { /* the page still works */ } }
     if (view === 'game') open(id);
@@ -105,6 +105,7 @@
   // A newer copy of the open game arrived, from this phone or someone else's.
   function show(g) {
     ui.missing = !g;
+    if (!g) { clearTimeout(filmTimer); ui.film = null; }
     if (g && ui.game && g.rev < ui.game.rev) return;
     const same = g && ui.game && g.rev === ui.game.rev;
     if (same && ((g.talk || 0) < (ui.game.talk || 0) || (g.hall || 0) < (ui.game.hall || 0))) return;
@@ -119,11 +120,77 @@
     }
     if (was && g && (g.hall || 0) > (was.hall || 0)) { const came = F.waiting(g).filter((p) => p.id !== me && !waits(was, p.id)); if (came.length) live.textContent = `${list(came.map((p) => p.name))} ${came.length > 1 ? 'are' : 'is'} in the lobby.`; }
     if (same) return render();
-    if (g) checkBoard(g);
     if (ui.game) { ui.sel = g.turn?.dice && mine(g) ? g.turn.dice.map((_, i) => i).filter((i) => F.isHeld(g.turn, i)) : []; if (!(ui.sure === 'draw' && g.status === 'playing' && Date.now() - ui.sureAt < 10000)) ui.sure = ''; } // held dice stay picked until let go
     if (g?.draw && was && !was.draw) live.textContent = drawLine(g);
+    if (g && watchRolls(g)) return;
+    if (g) checkBoard(g);
     if (g?.last && !(ui.id !== 'phone' && ui.drawn === 0)) announce(g);
     render();
+  }
+
+  // ---- watching the others roll --------------------------------------------
+  // The page only asks for news now and then, so a quick turn can be over before it hears of it, and people often open a
+  // game long after the last turn. So each game carries its latest rolls, and this plays the ones this phone hasn't shown.
+
+  const CATCH_UP = 10; // steps to play after being away. Older turns are left out, but the last one is always played whole.
+  function saw(rev) { if (ui.seen === null || ui.seen < rev) { ui.seen = rev; keepFor('seen', ui.id, rev); } }
+  // True if there is something to play, or something playing already.
+  function watchRolls(g) {
+    if (ui.id === 'phone') return false;
+    if (ui.seen === null) saw(g.again && inHere(g) ? 0 : g.rev); // the first look at this game on this phone. A game after Play again plays from its start.
+    const was = ui.film, from = was ? was.upTo : ui.seen;
+    let steps = (g.reel || []).filter((s) => s.r > from && g.players[s.p].id !== me);
+    while (!was && steps.length > CATCH_UP) {
+      const end = steps.findIndex((s) => s.k !== 'roll') + 1; // where the oldest turn stops
+      if (!end || end === steps.length) break;
+      steps = steps.slice(end);
+    }
+    if (was) { was.steps.push(...steps); was.upTo = g.rev; ui.drawn = g.rev; return true; }
+    if (!steps.length) { saw(g.rev); return false; }
+    ui.film = { steps, part: '', upTo: g.rev };
+    ui.drawn = g.rev; // the dice tumble here, so not again afterwards
+    nextFrame();
+    return true;
+  }
+  const before = (s) => { if (s.first) return null; const all = ui.game.reel || [], b = all[all.findIndex((x) => x.r === s.r) - 1]; return b && b.p === s.p && b.k === 'roll' ? b : null; };
+
+  // Each step is two frames: the dice they picked up from the roll before, and then what came of it.
+  function nextFrame() {
+    clearTimeout(filmTimer);
+    const f = ui.film;
+    if (!f) return;
+    if (document.hidden) { filmTimer = setTimeout(nextFrame, 400); return; }
+    if (f.part === 'end') { saw(f.steps[0].r); f.steps.shift(); f.part = ''; }
+    const s = f.steps[0], more = f.steps.length > 1, pace = f.steps.length > 4 ? 0.65 : 1; // quicker when there is a lot to catch up on
+    let yay = false;
+    if (!s) return endFilm();
+    f.part = !f.part && before(s) ? 'pick' : 'end';
+    if (f.part === 'end' && s.k === 'bank' && !more) return endFilm(); // the board itself says so next
+    render();
+    if (f.part === 'end') {
+      if (s.k !== 'bank') tumble([...s.m].map((c, i) => (c === '.' ? i : -1)).filter((i) => i >= 0), s.k === 'farkle');
+      if (s.k !== 'roll') { announce(f.shown); yay = checkBoard(f.shown); }
+    }
+    filmTimer = setTimeout(nextFrame, yay ? 4600 : pace * (f.part === 'pick' ? 800 : s.k === 'roll' ? (more ? 1300 : 900) : s.k === 'bank' ? 1600 : more ? 3000 : 1000));
+  }
+  function endFilm() {
+    clearTimeout(filmTimer);
+    const s = ui.film.steps.at(-1);
+    ui.film = null;
+    saw(ui.game.rev);
+    if (ui.game.last && s?.k !== 'farkle') announce(ui.game);
+    checkBoard(ui.game);
+    render();
+  }
+  // The game as it stood at the step being played, so the scores don't give away what comes next.
+  function filmed(g) {
+    const { steps, part } = ui.film, s = steps[0], pick = part === 'pick', later = pick ? steps : steps.slice(1), b = pick && before(s);
+    const marks = pick && s.hot ? 'k'.repeat(s.m.length) : s.m, kept = [...marks].map((c) => c === 'k'), held = [...marks].map((c) => c === 'h'), dice = [...(b ? b.d : s.d)].map(Number);
+    const sum = (i, k, n) => later.reduce((t, x) => t + (x.p === i && x.k === k ? n(x) : 0), 0);
+    const done = !pick && s.k !== 'roll', turn = { p: s.p, dice: done ? null : dice, kept, held, pts: done ? 0 : s.n, rolls: 1, hot: !pick && !!s.hot, at: g.turn?.at ?? g.updated };
+    return { ...g, status: 'playing', winner: null, turn, last: done ? { k: s.k, p: s.p, n: s.n, dice, kept, held } : null,
+      final: g.final && later.some((x) => x.k === 'bank' && g.players[x.p].id === g.final.by) ? null : g.final,
+      players: g.players.map((p, i) => ({ ...p, score: Math.max(0, p.score - sum(i, 'bank', (x) => x.n)), farkles: (p.farkles || 0) - sum(i, 'farkle', () => 1) })) };
   }
   function announce(g) {
     const n = g.players[g.last.p].name;
@@ -240,6 +307,7 @@
     keepFor('board', ui.id, on.map((p) => p.id));
     const fresh = Array.isArray(known) ? on.filter((p) => !known.includes(p.id) && !p.left) : [];
     if (fresh.length) party(fresh);
+    return fresh.length > 0;
   }
   const stage = document.getElementById('party');
   let partyTimer = 0, partyRun = 0;
@@ -559,7 +627,9 @@
       else if (block) msg = block;
       else if (left === 0) msg = 'They all score. You can roll all your dice again.';
     }
-    if (!msg && !my) msg = t.dice ? `${cur.name} is rolling.` : `Waiting for ${cur.name}.`;
+    const film = ui.film, step = film?.steps[0], behind = film && (film.steps.length > 1 || mine(ui.game) || ui.game.status !== 'playing');
+    if (film) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
+    if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `Waiting for ${cur.name}.`;
     const best = my && t.dice ? F.bestChoice(t) : null;
     const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me);
     return [scoreboard(g),
@@ -571,14 +641,15 @@
       my && h('div', { class: 'act row' },
         t.dice && btn('bank', pts && !block ? `Bank ${num(total)}` : 'Bank', doBank, 'sun', ui.busy || !!jb.why || !!block),
         btn('roll', ui.shake ? 'Rolling' : !t.dice ? 'Roll the dice' : j.why ? 'Roll again' : left === 0 ? '…and rolling!' : `Roll ${left} ${left === 1 ? 'die' : 'dice'}`, doRoll, '', ui.busy || (!!t.dice && !!j.why))),
-      !my && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
+      behind && btn('film-end', 'Skip ahead', endFilm, 'alt full'),
+      !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
       !inIt && !waits(g) && h('p', { class: 'plain' }, 'You are watching this game.' + (site ? ' If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.' : '')),
       !inIt && lobbyBox(g),
       talkBox(g),
-      inIt && lobbyBox(g),
-      extras(g, inIt)];
+      inIt && lobbyBox(ui.game),
+      extras(film ? { ...g, status: ui.game.status } : g, inIt)];
   }
 
   function extras(g, inIt) {
@@ -617,7 +688,7 @@
       const text = ui.missing ? 'This game is gone. Whoever made it may have deleted it.' : ui.net === 'off' ? site ? "This game can't be reached right now. Check your connection and reload." : 'To open this game, sign in to Claude and ask whoever sent you the link to add you to this page.' : ui.late ? 'This game can\'t be reached yet. Check your connection.' : 'Opening the game.';
       return [header(true), h('p', { class: 'plain' }, text), ui.missing && btn('home', 'Back to games', () => go('home'), 'full')];
     }
-    return [header(true), g.status === 'lobby' ? lobby(g) : g.status === 'over' ? over(g) : playing(g)];
+    return [header(true), ui.film ? playing(ui.film.shown = filmed(g)) : g.status === 'lobby' ? lobby(g) : g.status === 'over' ? over(g) : playing(g)];
   }
 
   function render() {
@@ -636,16 +707,18 @@
   // Dice tumble in once for each new roll, whoever rolled it.
   function throwDice() {
     const g = ui.game;
-    if (ui.view !== 'game' || !g || g.rev === ui.drawn || ui.shake) return;
+    if (ui.view !== 'game' || !g || g.rev === ui.drawn || ui.shake || ui.film) return;
     const first = ui.drawn === 0, t = g.turn?.dice ? g.turn : g.last?.k === 'farkle' ? g.last : null;
     ui.drawn = g.rev;
-    if (first || !t || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    for (let i = 0; i < t.dice.length; i++) {
-      if (t.kept[i] || F.isHeld(t, i)) continue;
+    if (!first && t) tumble(t.dice.map((_, i) => i).filter((i) => !t.kept[i] && !F.isHeld(t, i)), g.last?.k === 'farkle');
+  }
+  function tumble(which, miss) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const i of which) {
       const el = document.getElementById('d' + i), spin = (i % 2 ? 1 : -1) * (300 + i * 40);
       el?.animate?.([{ transform: `translate(${(1 - (i % 3)) * 60}px,-70px) rotate(${spin}deg) scale(.7)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 420 + i * 40, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
     }
-    if (g.last?.k === 'farkle') document.getElementById('stamp')?.animate?.([{ transform: 'scale(.4)', opacity: 0 }, { opacity: 0, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 800, easing: 'ease-out' });
+    if (miss) document.getElementById('stamp')?.animate?.([{ transform: 'scale(.4)', opacity: 0 }, { opacity: 0, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 800, easing: 'ease-out' });
   }
 
   // ---- start up ------------------------------------------------------------

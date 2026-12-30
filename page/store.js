@@ -22,6 +22,7 @@
         && (!g.last || (int(g.last.p, 0, n - 1) && dice(g.last)))
         && (!g.chat || (Array.isArray(g.chat) && g.chat.length <= 200 && g.chat.every((m) => typeof m.name === 'string' && typeof m.text === 'string' && m.text.length <= 400 && Number.isFinite(m.at) && int(m.k, 0, 1e9) && (!m.fx || (typeof m.fx === 'string' && m.fx.length <= 20))))) && (g.talk === undefined || int(g.talk, 0, 1e9))
         && (!g.waiting || (Array.isArray(g.waiting) && g.waiting.length <= 8 && g.waiting.every((p) => typeof p.id === 'string' && typeof p.name === 'string'))) && (g.hall === undefined || int(g.hall, 0, 1e9))
+        && (!g.reel || (Array.isArray(g.reel) && g.reel.length <= 100 && g.reel.every((s) => int(s.r, 1, 1e9) && int(s.p, 0, n - 1) && ['roll', 'farkle', 'bank'].includes(s.k) && /^[1-6]+$/.test(s.d) && s.d.length === size && /^[kh.]+$/.test(s.m) && s.m.length === size && int(s.n, 0, 1e9))))
         && [g.next, g.prev].every((x) => !x || /^[a-z]{4,12}$/.test(x));
     } catch { return false; }
   }
@@ -139,7 +140,7 @@
       if (d && d.code) throw new GameError(d.code, d.message);
       throw { code: 'unavailable' };
     }
-    // Ask again every few seconds while the page is showing, less often when nothing has happened for a while.
+    // Ask again every second or so while something is happening, less often when it has been quiet for a while.
     function poll(ask) {
       let dead = false, timer = 0, quiet = 0, asking = false;
       const run = async () => {

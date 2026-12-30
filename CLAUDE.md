@@ -8,6 +8,7 @@ Dec 28, 2026: "I should be able to hold dice for a straight", and holding 1, 2, 
 Dec 28, 2026, on three 1s and then another 1 from the next roll: "The three ones were rolled first. This should have been scored 1100 not 400", so three 1s are 1,000. Then "Four ones in one roll are 2000" and "3 is 10x and 4 is 20x. 5 is 100x", which holds for every number and replaces the 1,000 for four 1s above.
 Also Dec 28, 2026: "Add a chat for shit talking.", "Also make a big deal and confetti animation when someone gets on the board", "Simple animated reactions would also be great" "That you can send to the other players". On the screen it says "Trash talk", since children play too.
 Dec 29, 2026: "Add a lobby to farkle so folks can join in the next game and they can observe", and "Also admin can end the game early with a draw". The admin is taken to be the person who made the game (`host`).
+Also Dec 29, 2026: "Make sure every can see each others moves", so the steps of each turn are kept in `reel` and played back on the other phones (`watchRolls` in `page/app.js`).
 Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full house's 1,000 (always the best score), a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
 - The game is known as the "Schratz edition" (the owner's words). The name is on the first screen, the tab, the link preview and the invite.
