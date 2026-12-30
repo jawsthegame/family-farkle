@@ -9,6 +9,7 @@ Dec 28, 2026, on three 1s and then another 1 from the next roll: "The three ones
 Also Dec 28, 2026: "Add a chat for shit talking.", "Also make a big deal and confetti animation when someone gets on the board", "Simple animated reactions would also be great" "That you can send to the other players". On the screen it says "Trash talk", since children play too.
 Dec 29, 2026: "Add a lobby to farkle so folks can join in the next game and they can observe", and "Also admin can end the game early with a draw". The admin is taken to be the person who made the game (`host`).
 Also Dec 29, 2026: "Make sure every can see each others moves", so the steps of each turn are kept in `reel` and played back on the other phones (`watchRolls` in `page/app.js`).
+And: "Admin should be able to skip someone, and they will be able to do a catch up turn". The catch-up turn comes right after their next one, and in the last round they go to the end of the line, once (our choice). `owed` on a player counts the turns to come, and `turn.extra` marks one.
 And: "Add iOS notifications?" They go out when it's someone's turn and when a game starts, not for the trash talk (our choice).
 Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full house's 1,000 (always the best score), a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 

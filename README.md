@@ -50,8 +50,13 @@ No account or key is needed: the server makes its own keys the first time and ke
 ## Lobby
 Anyone who opens the link of a game that is going watches it live. If they type a name they are in its lobby: they can write in the trash talk, and they are in the next game when one of the players taps Play again. Their page then goes there by itself. The lobby holds 8. If the next game has no seat left, they stay in line for the one after. The person who made the game can take someone out of the lobby.
 
+## Skipping someone
+The person who made the game can skip whoever's turn it is, with "Skip Ben's turn" under the dice. Points not banked in that turn are gone, and the skipped player gets a whole catch-up turn right after their next one. Skipped three times is three catch-up turns, so everyone ends up with the same number. They can also skip their own turn before they roll, under "Skip, end, leave or remove". Anyone else in the game can skip a turn that has waited a full day.
+
+In the last round a skipped player goes to the end of the line instead, once. If a skip would leave them with no other turn (they were moved already, or are the last one to play), it has to wait a full day, also for the person who made the game, since that person plays too. Ending the game as a draw is always possible.
+
 ## Ending early
-The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "End, leave or remove". Nobody wins and the scores stay up.
+The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "Skip, end, leave or remove". Nobody wins and the scores stay up.
 
 ## How it is built
 - `page/engine.js`: the rules. No screen and no storage. The server uses the same file.
@@ -66,4 +71,4 @@ The person who made the game (or whoever it passed to, if they left) can end it 
 People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Search engines are asked to leave the site out, since it carries the family's name. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour, and the addresses are kept for about a day to count that. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
-`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`, `moves`, `push`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
+`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`, `moves`, `push`, `skip`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.

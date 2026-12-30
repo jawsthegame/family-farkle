@@ -297,6 +297,7 @@
     const why = bankBlock(g, t.pts);
     if (why) no('open', why);
     p.score += t.pts;
+    p.got = g.rev; // when, for a tie
     film(g, 'bank');
     g.last = { k: 'bank', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, rolls: t.rolls };
     note(g, { k: 'bank', p: t.p, n: t.pts, s: p.score });
@@ -308,15 +309,17 @@
       }
       g.final = { by: p.id, order: [p.id, ...others], queue: others };
       note(g, { k: 'final', p: t.p });
-      if (others.length) { g.turn = freshTurn(seat(g, others[0]), now); return g; }
-      return finish(g);
     }
-    pass(g, now);
-    return g;
+    return pass(g, now);
   }
 
+  // The turn is over. Someone who was skipped before goes again first, for the turn they missed.
   function pass(g, now) {
-    const from = g.turn.p;
+    const from = g.turn.p, p = g.players[from];
+    if (p.owed && !p.left) { p.owed--; g.turn = { ...freshTurn(from, now), extra: true }; return g; }
+    return next(g, from, now);
+  }
+  function next(g, from, now) {
     if (g.final) {
       const id = g.players[from].id;
       g.final.queue = g.final.queue.filter((x) => x !== id);
@@ -334,8 +337,9 @@
   function finish(g) {
     g.status = 'over';
     g.turn = null;
-    const order = g.final ? g.final.order : g.players.map((p) => p.id);
-    const inGame = active(g).sort((a, b) => b.score - a.score || order.indexOf(a.id) - order.indexOf(b.id));
+    // A tie goes to whoever got there first. Games from before that was kept go by the order of the turns.
+    const order = g.final ? g.final.order : g.players.map((p) => p.id), known = active(g).every((p) => p.got || !p.score);
+    const inGame = active(g).sort((a, b) => b.score - a.score || (known ? (a.got || 0) - (b.got || 0) : 0) || order.indexOf(a.id) - order.indexOf(b.id));
     g.winner = inGame.length ? inGame[0].id : null;
     return g;
   }
@@ -378,16 +382,32 @@
     return Object.assign(g, { status: 'over', turn: null, last: null, winner: null, draw: true });
   }
 
-  const canSkip = (g, by, now) => g.status === 'playing' && current(g).id !== by && seat(g, by) >= 0
-    && !g.players[seat(g, by)].left && now - g.turn.at >= OPEN_WAIT;
+  // The host can skip whoever's turn it is, also their own if they haven't rolled yet (after a roll it would be a way out of
+  // bad dice). Anyone else in the game can once the turn has waited a full day,
+  // and so must the host if the player would get no other turn: the host plays too, and could win by it.
+  const canSkip = (g, by, now) => g.status === 'playing' && active(g).some((p) => p.id === by)
+    && (current(g).id === by ? by === g.host && !g.turn.dice && !skipLoses(g) : (by === g.host && !skipLoses(g)) || now - g.turn.at >= OPEN_WAIT);
+  // In the last round a skipped player goes to the end of the line, once. With nobody left to wait for, the turn is gone.
+  const skipLoses = (g) => !!g.final && ((g.final.moved || []).includes(current(g).id) || !g.final.queue.some((id) => id !== current(g).id));
+  // How many turns someone has to come for the ones they were skipped on.
+  const owed = (g, p) => (g.status !== 'playing' || p.left ? 0 : (p.owed || 0) + (g.final && current(g).id !== p.id && g.final.queue.includes(p.id) && (g.final.moved || []).includes(p.id) ? 1 : 0));
 
-  function skip(g0, by, now) {
-    if (!canSkip(g0, by, now)) no('wait', 'You can skip a turn once it has waited a full day.');
-    const g = begin(copy(g0), now);
-    note(g, { k: 'skip', p: g.turn.p });
+  // `whom` is who the page meant, so a turn that changed a moment ago never costs someone else theirs.
+  function skip(g0, by, now, whom) {
+    if (whom && g0.status === 'playing' && current(g0).id !== whom) no('stale', 'That turn just ended. Here is where the game stands now.');
+    if (!canSkip(g0, by, now)) no('wait', g0.status === 'playing' && current(g0).id === by ? 'You can\'t skip this turn. Finish it first.' : g0.host === by ? 'They would get no other turn, so this one has to wait a full day before you can skip it.' : 'You can skip a turn once it has waited a full day.');
+    const g = begin(copy(g0), now), from = g.turn.p, p = g.players[from], loses = skipLoses(g);
+    note(g, { k: 'skip', p: from });
     g.last = null;
-    pass(g, now);
-    return g;
+    if (!g.final) p.owed = (p.owed || 0) + 1;
+    else if (loses) p.owed = 0;
+    else {
+      g.final.queue = [...g.final.queue.filter((id) => id !== p.id), p.id];
+      g.final.moved = [...(g.final.moved || []), p.id];
+      g.turn = freshTurn(seat(g, g.final.queue[0]), now);
+      return g;
+    }
+    return next(g, from, now);
   }
 
   function rematch(g0, id, now, first = 0) {
@@ -441,7 +461,7 @@
       case 'bank': return bank(g, who, cmd.pick || [], now);
       case 'leave': return remove(g, who, who, now);
       case 'remove': return remove(g, cmd.who, who, now);
-      case 'skip': return skip(g, who, now);
+      case 'skip': return skip(g, who, now, cmd.whom);
       case 'draw': return draw(g, who, now);
       case 'say': return say(g, who, cmd.text, now);
       case 'react': return react(g, who, cmd.fx, now);
@@ -459,7 +479,7 @@
   }
 
   const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, cleanSay, SAY_MAX, REACTIONS, create, join, start, roll, bank,
-    bankBlock, remove, draw, waiting, member, nextUp, skip, canSkip, rematch, current, active, seat, toBeat };
+    bankBlock, remove, draw, waiting, member, nextUp, skip, canSkip, skipLoses, owed, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
