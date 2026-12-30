@@ -29,7 +29,7 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
   const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
 
   return {
-    list: (me) => ({ games: db.gamesOf(me).map(({ id, g: { chat, ...g } }) => ({ id, g })) }), // what was said only goes with the game itself
+    list: (me) => ({ games: db.gamesOf(me).map(({ id, g: { chat, reel, ...g } }) => ({ id, g })) }), // what was said, and the rolls to play back, only go with the game itself
 
     // A page from before there was a chat or a lobby doesn't say how far it has seen those (talk, hall), so it isn't told.
     read(id, rev, talk, hall) {

@@ -8,6 +8,7 @@
   const SAY_MAX = 200;  // letters in one message
   // Reactions players can send. The second word is how it moves on the other screens (see .fx in index.html).
   const REACTIONS = { '😂': 'shake', '🔥': 'rise', '👏': 'clap', '🐔': 'run', '💩': 'drop', '😭': 'rain' };
+  const REEL_MAX = 40;  // rolls kept so that other players can watch them
   const DICE = 5;       // the family plays with five. Games also work with six (rules.dice), which adds the six dice sets below.
   const OPEN = 750;     // points needed in one turn to get on the board
 
@@ -195,6 +196,15 @@
     g.rev++; g.updated = now;
     return g;
   }
+  // One step of a turn, kept so that other phones can play it back even if they weren't looking at the time.
+  // r is the game's rev, d the dice after it, m what each die is (k kept, h held, . rolled), n the turn's points by then,
+  // hot means all the dice had scored and were rolled again, and first is the first roll of a turn.
+  function film(g, k, hot = false) {
+    const t = g.turn, step = { r: g.rev, p: t.p, k, d: t.dice.join(''), m: t.dice.map((_, i) => (t.kept[i] ? 'k' : isHeld(t, i) ? 'h' : '.')).join(''), n: t.pts };
+    if (hot) step.hot = true;
+    if (t.rolls === 1 && k !== 'bank') step.first = true;
+    g.reel = [...(g.reel || []), step].slice(-REEL_MAX);
+  }
   function note(g, entry) { g.log.push(entry); if (g.log.length > LOG_MAX) g.log.shift(); }
 
   // Joining a game that is already going puts you in its lobby: you watch this one and are in the next.
@@ -261,7 +271,9 @@
     for (const i of thrown) t.dice[i] = die();
     t.rolls++; t.at = now;
     g.last = null;
-    if (!choices(t).length) {
+    const miss = !choices(t).length;
+    film(g, miss ? 'farkle' : 'roll', t.hot);
+    if (miss) {
       const p = g.players[t.p];
       p.farkles++;
       g.last = { k: 'farkle', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, held: t.held || null, rolls: t.rolls };
@@ -285,6 +297,7 @@
     const why = bankBlock(g, t.pts);
     if (why) no('open', why);
     p.score += t.pts;
+    film(g, 'bank');
     g.last = { k: 'bank', p: t.p, n: t.pts, dice: t.dice, kept: t.kept, rolls: t.rolls };
     note(g, { k: 'bank', p: t.p, n: t.pts, s: p.score });
     if (!g.final && p.score >= g.rules.target) {

@@ -272,3 +272,9 @@ test('the host can end a game as a draw, whoever is rolling, and nobody else can
   assert.throws(() => F.draw(g, 'a', 3), err('over')); assert.throws(() => F.draw(F.create({ id: 'a', name: 'A', now: 0 }), 'a', 3), err('over')); assert.equal(F.anyRev({ do: 'draw' }), true); assert.equal(F.rematch(g, 'b', 4).draw, undefined);
   g = F.draw(F.remove(game(3), 'a', 'a', 1), 'b', 2); assert.equal(g.draw, true, 'the game passes to the next host');
 });
+
+test('each roll and bank is kept for the others to watch, the latest 40', () => {
+  let g = F.roll(game(2), 'a', [], 1, dice('112346')); assert.deepEqual(g.reel, [{ r: g.rev, p: 0, k: 'roll', d: '112346', m: '......', n: 0, first: true }]); g = F.roll(g, 'a', [0], 1, dice('15346')); assert.deepEqual(g.reel[1], { r: g.rev, p: 0, k: 'roll', d: '115346', m: 'k.....', n: 100 });
+  g = F.roll(g, 'a', [1, 2], 1, dice('111')); g = F.bank(g, 'a', [3, 4, 5], 1); assert.deepEqual(g.reel.at(-1), { r: g.rev, p: 0, k: 'bank', d: '115111', m: 'kkkkkk', n: 1250 }); g = F.roll(g, 'b', [], 1, dice('223446')); assert.equal(g.reel.at(-1).k, 'farkle');
+  for (let i = 0; i < 50; i++) g = F.roll(g, F.current(g).id, [], 1, dice('223446')); assert.equal(g.reel.length, 40); assert.equal(g.reel.at(-1).r, g.rev); g = F.rematch(F.draw(g, 'a', 2), 'a', 3); assert.equal(g.reel, undefined);
+});
