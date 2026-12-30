@@ -242,10 +242,12 @@
   const bell = { state: 'no', busy: false, bad: '', key: '', reg: null };
   const homeApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const oldPhone = iPhone && /OS (\d+)_(\d+)/.exec(navigator.userAgent), tooOld = !!oldPhone && +oldPhone[1] * 100 + +oldPhone[2] < 1604;
+  const notSafari = iPhone && (/CriOS|FxiOS|EdgiOS|GSA|OPT\/|DuckDuckGo/.test(navigator.userAgent) || !/Safari\//.test(navigator.userAgent)); // another browser, or one inside an app
   const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   async function checkBell() {
     const can = 'serviceWorker' in navigator && 'PushManager' in self && 'Notification' in self;
-    if (!can) bell.state = !iPhone ? 'no' : homeApp ? 'old' : 'home';
+    if (!can) bell.state = !iPhone ? 'no' : homeApp || tooOld ? 'old' : 'home';
     else if (Notification.permission === 'denied') bell.state = 'blocked';
     else {
       try {
@@ -291,14 +293,14 @@
     const inside = s === 'on' ? (full ? [soft("This phone gets a notification when it's your turn."), h('button', { type: 'button', class: 'link', id: 'bell-off', style: 'justify-self:start', disabled: bell.busy, onclick: ringOff }, 'Turn them off')] : [soft("You'll get a notification on this phone when it's your turn.")])
       : s === 'off' ? [btn('bell-on', bell.busy ? 'Turning on' : "Notify me when it's my turn", ringOn, 'alt full', bell.busy)]
       : s === 'blocked' ? [soft('Notifications from Farkle are blocked on this phone. You can allow them in its settings.')]
-      : s === 'old' ? [soft('Notifications need iOS 16.4 or newer. This phone can get them after an update.')]
-      : [fold('bell', "Get notified when it's your turn", h('p', { class: 'small' }, 'An iPhone only allows this from the Home Screen, so it takes a moment, once:'), h('ol', { class: 'steps small' }, ['In Safari, tap Share (it can be behind the ••• button), then Add to Home Screen.', 'Open Farkle from your Home Screen. Your games come along.', "Tap \"Notify me when it's my turn\" there, then Allow."].map((t) => h('li', null, t))))];
+      : s === 'old' ? [soft('Notifications need iOS 16.4 or newer.')]
+      : [fold('bell', "Get notified when it's your turn", h('p', { class: 'small' }, 'An iPhone only allows this from the Home Screen, so it takes a moment, once:'), h('ol', { class: 'steps small' }, [notSafari && 'Copy your own link with the button below and open it in Safari. Safari then knows who you are.', 'In Safari, tap Share (it can be behind the ••• button), then Add to Home Screen.', 'Open Farkle from your Home Screen. Your games come along.', "Tap \"Notify me when it's my turn\" there, then Allow."].filter(Boolean).map((t) => h('li', null, t))), notSafari && copyBox('own', 'Copy my own link', location.origin + '/#me-' + myKey), notSafari && h('p', { class: 'soft small' }, 'Keep that link to yourself, since anyone with it can take your turns.'))];
     return h('div', { id: 'bell', style: 'display:grid;gap:8px' }, inside, bell.bad && h('p', { class: 'msg bad' }, bell.bad));
   }
   // The Home Screen app starts from this person's own link, so this is read again whenever this phone becomes someone else.
   function homeLink() {
     document.getElementById('home-app')?.remove();
-    document.head.append(h('link', { id: 'home-app', rel: 'manifest', href: '/api/app?' + Date.now(), crossorigin: 'use-credentials' }));
+    document.head.append(h('link', { id: 'home-app', rel: 'manifest', href: '/api/app?' + (iPhone ? 'own&' : '') + Date.now(), crossorigin: 'use-credentials' }));
   }
   if (site) navigator.serviceWorker?.addEventListener?.('message', (e) => { if (/^[a-z]{4,12}$/.test(e.data?.game)) location.hash = 'game-' + e.data.game; });
 
@@ -816,15 +818,15 @@
     const keepTrying = async (ask) => { for (let n = 0; ; n++) { try { return await ask(); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 1500)); } } };
     if (moved) history.replaceState(null, '', location.pathname + '#games');
     const d = await keepTrying(s.hello);
-    // Opened from the Home Screen for the first time: it starts out as nobody, so it becomes the person who put it there.
-    const first = moved && homeApp && recall('home') !== moved[1].slice(0, 8);
-    if (moved && moved[1] !== d.key && homeApp) {
-      if (first && !(await keepTrying(s.mine)).length) Object.assign(d, await keepTrying(() => s.takeSeat(moved[1])));
-    } else if (moved && moved[1] !== d.key) {
+    // An iPhone gives the app on the Home Screen its own cookies, so there it starts out as nobody. The first time, it becomes
+    // the person who put it there, and after that it stays who it is. Any other private link asks first, there too.
+    const own = moved && iPhone && homeApp ? moved[1].slice(0, 8) : '', had = own && recall('home');
+    if (own && moved[1] !== d.key && !had && !(await keepTrying(s.mine)).length) Object.assign(d, await keepTrying(() => s.takeSeat(moved[1])));
+    if (own && !had) keep('home', own);
+    if (moved && moved[1] !== d.key && !(own && own === had)) {
       const who = await keepTrying(() => s.look(moved[1])), mine = await keepTrying(s.mine);
       ui.ask = { key: moved[1], ...who, lose: mine.length };
     }
-    if (moved && homeApp) keep('home', moved[1].slice(0, 8));
     me = d.me; myKey = d.key; online = s;
     homeLink(); checkBell();
   }

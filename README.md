@@ -40,7 +40,7 @@ Someone's first points in a game get a banner and confetti on every phone, once.
 Every roll, keep and bank plays on everyone else's screen, one step at a time, even when the turn was over before their phone heard about it. Someone who was away sees the latest turns when they open the game, and can skip ahead. Each game keeps its latest 40 steps for this.
 
 ## Notifications
-"Notify me when it's my turn" sends a phone a notification when that person's turn comes, and when a game they are in starts. It waits 12 seconds, and isn't sent if they have looked at the game by then. Each person can have it on 5 phones.
+"Notify me when it's my turn" sends a phone a notification when that person's turn comes, and when a game they are in starts. It waits 12 seconds, and isn't sent if they have looked at the game by then. A computer left open on the game counts as looking. Each person can have it on 5 phones.
 
 - **iPhone (iOS 16.4 or newer):** Apple only allows this for a site on the Home Screen. In Safari: Share, Add to Home Screen, open Farkle from there, tap the button, then Allow. The app on the Home Screen starts from that person's own link, so their games come along.
 - **Android and computers:** tap the button and allow it.

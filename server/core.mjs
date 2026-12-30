@@ -15,6 +15,7 @@ const PER_HOUR = 40;               // new games from one internet address in an 
 const MAX_PHONES = 5;              // phones one person gets notes on
 const NOTE_WAIT = 12 * 1000;       // a note waits this long, and isn't sent if that person has looked at the game by then
 const NOTE_BATCH = 20;
+const NOTE_RETRY = 60 * 1000;      // one that couldn't be sent is tried again, until it is 10 minutes old
 const MAX_BODY = 2000;             // bytes in one request
 
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -78,16 +79,23 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
       const jobs = [];
       for (const { person, id, since, began } of db.takeNotes(now(), NOTE_BATCH)) {
         const note = (looked.get(person + ' ' + id) || 0) > since ? null : wording(db.get(id), person, began);
-        if (note) for (const sub of db.phonesOf(person)) jobs.push({ sub, note: { ...note, id } });
+        const phones = note ? db.phonesOf(person) : [];
+        if (phones.length) jobs.push({ person, id, since, began, phones, note: { ...note, id } });
       }
       if (!jobs.length) return 0;
       const k = await keys();
-      await Promise.all(jobs.map(async ({ sub, note }) => {
+      const one = async (sub, note) => {
         try {
-          const status = await send(sub, note, { keys: k, jwt: await passFor(k, sub), topic: note.id });
-          if (status === 404 || status === 410) db.dropPhone(sub.endpoint); // turned off on that phone
-          else if (status >= 300) console.error('note not sent', new URL(sub.endpoint).hostname, status);
-        } catch (e) { console.error('note not sent', new URL(sub.endpoint).hostname, String(e)); }
+          const { status, why } = await send(sub, note, { keys: k, jwt: await passFor(k, sub), topic: note.id });
+          if (status < 300) return 'sent';
+          if (status === 404 || status === 410) { db.dropPhone(sub.endpoint); return 'off'; } // turned off on that phone
+          console.error('note not sent', new URL(sub.endpoint).hostname, status, why);
+          return status === 429 || status >= 500 ? 'later' : 'no';
+        } catch (e) { console.error('note not sent', new URL(sub.endpoint).hostname, String(e)); return 'later'; }
+      };
+      await Promise.all(jobs.map(async (j) => {
+        const how = await Promise.all(j.phones.map((sub) => one(sub, j.note)));
+        if (how.includes('later') && !how.includes('sent') && now() - j.since < 10 * 60 * 1000) db.addNote(j.person, j.id, j.since, now() + NOTE_RETRY, j.began);
       }));
       return jobs.length;
     },
@@ -200,8 +208,9 @@ export async function handle(req, core) {
       return json({ me: await personOf(key), key }, 200, setKey(key)); // also keeps the cookie from running out
     }
     // What the phone needs to know to keep Farkle on its Home Screen. An iPhone gives the app there its own cookies, so it
-    // starts from that person's own link and stays the same person.
-    if (path[0] === 'app' && path.length === 1 && !body) return json({ name: 'Farkle: Schratz edition', short_name: 'Farkle', id: '/', start_url: key ? '/#me-' + key : '/', scope: '/', display: 'standalone', background_color: '#0d6b72', theme_color: '#0d6b72', icons: [{ src: '/icon.png', sizes: '360x360', type: 'image/png' }] }, 200, { 'content-type': 'application/manifest+json' });
+    // starts from that person's own link and stays the same person. Others share the browser's cookies, so they don't get it:
+    // Android would pass the link on to Google.
+    if (path[0] === 'app' && path.length === 1 && !body) return json({ name: 'Farkle: Schratz edition', short_name: 'Farkle', id: '/', start_url: key && url.searchParams.has('own') ? '/#me-' + key : '/', scope: '/', display: 'standalone', background_color: '#0d6b72', theme_color: '#0d6b72', icons: [{ src: '/icon.png', sizes: '360x360', type: 'image/png' }] }, 200, { 'content-type': 'application/manifest+json' });
     if (path[0] === 'push' && path.length === 1) {
       if (!body) return json(await core.pushKey());
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
@@ -209,8 +218,11 @@ export async function handle(req, core) {
     }
     if (path[0] === 'games' && path.length <= 2) {
       const seen = (k) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
-      if (path.length === 2 && !body && key) core.saw(await personOf(key), path[1]);
-      if (path.length === 2 && !body) return json(core.read(path[1], seen('rev'), seen('talk'), seen('hall')));
+      if (path.length === 2 && !body) {
+        const news = core.read(path[1], seen('rev'), seen('talk'), seen('hall')); // stops here if there is no such game
+        if (key) core.saw(await personOf(key), path[1]);
+        return json(news);
+      }
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
       const me = await personOf(key);
       if (path.length === 2) return json(core.act(me, path[1], body));

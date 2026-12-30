@@ -39,10 +39,9 @@ export async function seal(text, p256dh, auth) {
   return join(salt, new Uint8Array([0, 0, 16, 0, ours.length]), ours, body); // salt, record size 4096, our key, the note
 }
 
-// Sends one note. Gives back the status: 201 is sent, 404 and 410 mean that phone has turned notes off.
+// Sends one note. Gives back the status, and why if it was refused: 201 is sent, 404 and 410 mean that phone has turned notes off.
 export async function send(sub, note, { keys, jwt, topic }) {
   const r = await fetch(sub.endpoint, { method: 'POST', body: await seal(JSON.stringify(note), sub.p256dh, sub.auth), redirect: 'manual', signal: AbortSignal.timeout(8000),
     headers: { authorization: `vapid t=${jwt}, k=${keys.pub}`, 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: String(24 * 3600), urgency: 'high', topic } });
-  await r.body?.cancel();
-  return r.status;
+  return { status: r.status, why: r.status < 300 ? '' : (await r.text()).slice(0, 200) };
 }
