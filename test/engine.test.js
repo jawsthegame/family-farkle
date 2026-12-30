@@ -294,9 +294,13 @@ test('the host skips someone, who gets a catch-up turn right after their next on
 
 test('skipping in the last round: to the end of the line once, and it always ends', () => {
   const five = (n) => game(n, { dice: 5, open: 750 }), at = (g) => [F.current(g).id, !!g.turn?.extra], miss = (g) => F.roll(g, F.current(g).id, [], 5, dice('22346')), win = (g) => F.bank(F.roll(g, F.current(g).id, [], 5, dice('11111')), F.current(g).id, [0, 1, 2, 3, 4], 5);
-  let g = win(five(3)); assert.deepEqual(at(g), ['b', false]); assert.equal(F.skipLoses(g), false); g = F.skip(g, 'a', 6); assert.deepEqual(at(g), ['c', false]); assert.equal(F.owed(g, g.players[1]), 1);
-  g = F.skip(g, 'a', 6); assert.deepEqual(at(g), ['b', false]); assert.equal(F.owed(g, g.players[1]), 0); assert.equal(F.skipLoses(g), true); g = F.skip(g, 'a', 6); assert.deepEqual(at(g), ['c', false]); assert.equal(F.skipLoses(g), true); g = F.skip(g, 'a', 6); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
-  g = F.skip(win(five(2)), 'a', 6); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
+  const day = F.OPEN_WAIT + 9;
+  let g = win(five(3)); assert.deepEqual(at(g), ['b', false]); assert.equal(F.skipLoses(g), false); assert.throws(() => F.skip(g, 'a', 6, 'c'), err('stale')); g = F.skip(g, 'a', 6, 'b'); assert.deepEqual(at(g), ['c', false]); assert.equal(F.owed(g, g.players[1]), 1);
+  g = F.skip(g, 'a', 6); assert.deepEqual(at(g), ['b', false]); assert.equal(F.owed(g, g.players[1]), 0); assert.equal(F.skipLoses(g), true); assert.throws(() => F.skip(g, 'a', 6), err('wait')); g = F.skip(g, 'a', day); assert.deepEqual(at(g), ['c', false]); assert.equal(F.skipLoses(g), true); g = F.skip(g, 'a', 2 * day); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
+  // the host can't win by skipping the last one to play
+  g = win(five(2)); assert.throws(() => F.skip(g, 'a', 6), err('wait')); g = F.skip(g, 'a', day); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
+  // a tie goes to whoever got there first, also when the line changed. An older game goes by the order of the turns.
+  for (const old of [false, true]) { g = F.skip(jump(win(five(3)), [10000, 1000, 1000]), 'a', 6); if (old) delete g.players[0].got; g = win(win(g)); assert.deepEqual(g.players.map((p) => p.score), [10000, 11000, 11000]); assert.equal(g.winner, old ? 'b' : 'c'); }
   // a turn owed from before still counts, for the others and for whoever set the score to beat
   g = F.skip(miss(five(3)), 'a', 6); g = win(miss(g)); assert.deepEqual(at(g), ['b', false]); g = miss(g); assert.deepEqual(at(g), ['b', true]); g = win(g); assert.deepEqual(at(g), ['c', false]); g = miss(g); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
   g = F.skip(miss(five(3)), 'a', 6); g = win(miss(miss(g))); assert.equal(g.final.by, 'b'); assert.deepEqual(at(g), ['b', true]); g = win(g); assert.equal(g.players[1].score, 20000); assert.deepEqual(at(g), ['c', false]); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');

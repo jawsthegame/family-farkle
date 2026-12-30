@@ -175,6 +175,7 @@
     clearTimeout(filmTimer);
     const s = ui.film.steps.at(-1);
     ui.film = null;
+    if (ui.sure === 'skip') ui.sure = '';
     saw(ui.game.rev);
     if (ui.game.last && s?.k !== 'farkle') announce(ui.game);
     checkBoard(ui.game);
@@ -711,10 +712,10 @@
     if (film && !ui.msg) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
     if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `${skipped ? `${skipped.id === me ? 'You were' : skipped.name + ' was'} skipped. ` : ''}Waiting for ${cur.name}${t.extra ? "'s catch-up turn" : ''}.`;
     const best = my && t.dice ? F.bestChoice(t) : null;
-    const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me);
+    const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me), host = g.host === me, more = F.owed(g, cur);
     return [scoreboard(g),
-      need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last turn for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
-      !my && !film && mineOwed > 0 && h('p', { class: 'notice', id: 'owed' }, !self.owed ? 'You were skipped, so your last turn comes at the end.' : mineOwed > 1 ? `You were skipped, so you get ${mineOwed} catch-up turns right after your next one.` : 'You were skipped, so you get a catch-up turn right after your next one.'),
+      need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last ${more ? `${more + 1} turns` : 'turn'} for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
+      !my && !film && mineOwed > 0 && h('p', { class: 'notice', id: 'owed' }, !self.owed ? 'You were skipped, so your last turn comes at the end.' : mineOwed > self.owed ? `You were skipped, so your last ${mineOwed} turns come at the end.` : mineOwed > 1 ? `You were skipped, so you get ${mineOwed} catch-up turns right after your next one.` : 'You were skipped, so you get a catch-up turn right after your next one.'),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
         h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
@@ -725,7 +726,7 @@
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
-        skipOk && skipBtn(g)),
+        !film && (skipOk ? skipBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'skip-wait' }, `${cur.name} would get no other turn, so you can only skip this one after it has waited a full day. You can also end the game as a draw below.`))),
       !my && !behind && (inIt || waits(g)) && bellBox(),
       !inIt && !waits(g) && h('p', { class: 'plain' }, 'You are watching this game.' + (site ? ' If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.' : '')),
       !inIt && lobbyBox(g),
@@ -738,7 +739,7 @@
   function skipBtn(g) {
     const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts;
     return sureBtn('skip', you ? 'Skip my turn for now' : `Skip ${cur.name}'s turn`, F.skipLoses(g) ? `Tap again. It's the last round, so ${you ? 'you get' : `${cur.name} gets`} no other turn`
-      : `Tap again. ${you ? 'You get' : `${cur.name} gets`} a ${g.final ? 'turn at the end' : 'catch-up turn'}${pts ? `, but loses these ${num(pts)}` : ''}`, () => act({ do: 'skip' }, { who: ui.id === 'phone' ? g.host : me }));
+      : `Tap again. ${you ? 'You get' : `${cur.name} gets`} a ${g.final ? 'turn at the end' : 'catch-up turn'}${pts ? `, but loses these ${num(pts)}` : ''}`, () => act({ do: 'skip', whom: cur.id }, { who: ui.id === 'phone' ? g.host : me }));
   }
 
   function extras(g, inIt) {

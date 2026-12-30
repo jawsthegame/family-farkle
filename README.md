@@ -53,7 +53,7 @@ Anyone who opens the link of a game that is going watches it live. If they type 
 ## Skipping someone
 The person who made the game can skip whoever's turn it is, with "Skip Ben's turn" under the dice. Points not banked in that turn are gone, and the skipped player gets a whole catch-up turn right after their next one. Skipped three times is three catch-up turns, so everyone ends up with the same number. They can also skip their own turn before they roll, under "Skip, end, leave or remove". Anyone else in the game can skip a turn that has waited a full day.
 
-In the last round a skipped player goes to the end of the line instead, once. If they are skipped again, or nobody else is left to play, they get no other turn. Skipping the last one in line ends the game.
+In the last round a skipped player goes to the end of the line instead, once. If a skip would leave them with no other turn (they were moved already, or are the last one to play), it has to wait a full day, also for the person who made the game, since that person plays too. Ending the game as a draw is always possible.
 
 ## Ending early
 The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "Skip, end, leave or remove". Nobody wins and the scores stay up.
