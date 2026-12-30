@@ -164,6 +164,8 @@
       async move(id, rev, who, cmd) { return (await call('games/' + id, { ...cmd, rev })).g; },
       async rematch(id) { return (await call('games/' + id, { do: 'again' })).id; },
       remove: (id) => call('games/' + id, { do: 'delete' }),
+      pushKey: async () => (await call('push')).key,
+      phone: (o) => call('push', o), // this phone wants notifications ({ sub }) or no longer does ({ off })
       watch(id, cb) {
         let rev = 0, talk = 0, hall = 0;
         return poll(async () => {

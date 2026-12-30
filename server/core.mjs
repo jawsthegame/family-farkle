@@ -2,6 +2,7 @@
    `db` needs: get(id), put(id, game), del(id), gamesOf(person), count(), all calls instant (no waiting in between),
    so two people acting at once are handled one after the other. */
 import '../page/engine.js';
+import * as push from './push.mjs';
 const F = globalThis.Farkle;
 
 const LETTERS = 'bcdfghjkmnpqrstvwxz';
@@ -11,6 +12,9 @@ export const LOBBY_DAYS = 14;      // and games that never started, after this l
 const MAX_OPEN = 40;               // unfinished games one person can be in
 const MAX_GAMES = 20000;
 const PER_HOUR = 40;               // new games from one internet address in an hour, so nobody can fill the place up
+const MAX_PHONES = 5;              // phones one person gets notes on
+const NOTE_WAIT = 12 * 1000;       // a note waits this long, and isn't sent if that person has looked at the game by then
+const NOTE_BATCH = 20;
 const MAX_BODY = 2000;             // bytes in one request
 
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -22,13 +26,72 @@ export async function personOf(key) {
 }
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => LETTERS[n % LETTERS.length]).join('');
 
-export function createCore(db, { now = Date.now, die, random } = {}) {
+export function createCore(db, { now = Date.now, die, random, wake = () => {}, send = push.send } = {}) {
   const no = (code, message) => { throw new F.GameError(code, message); };
   // Counts this try, so nobody gets past the limit by waiting for the server to fall asleep.
   const tooMany = (from) => db.tally(from, Math.floor(now() / HOUR)) > PER_HOUR;
   const load = (id) => (/^[a-z]{4,12}$/.test(id) && db.get(id)) || no('gone', 'This game no longer exists.');
 
+  // ---- notes ----
+  const looked = new Map(); // when each person last had each game on their screen. A page only asks while it is showing.
+  const saw = (me, id) => { if (looked.size > 5000) looked.clear(); looked.set(me + ' ' + id, now()); };
+  const turnOf = (g) => (g && g.status === 'playing' ? F.current(g).id : null);
+  // After a move: whoever's turn it became, or everyone else in a game that just started, hears about it.
+  function tell(before, g, me, id) {
+    const turn = turnOf(g), began = g.status === 'playing' && (!before || before.status === 'lobby');
+    const who = began ? F.active(g).map((p) => p.id) : turn && turn !== turnOf(before) ? [turn] : [];
+    let any = false;
+    for (const p of who) if (p !== me && db.phonesOf(p).length) { db.addNote(p, id, now(), now() + NOTE_WAIT, began); any = true; }
+    if (any) wake(now() + NOTE_WAIT);
+  }
+  // What a note says, or null if there is nothing to say any more.
+  function wording(g, p, began) {
+    if (!g || g.status !== 'playing') return null;
+    const cur = F.current(g), name = (i) => g.players[i].name, me = g.players.find((x) => x.id === p && !x.left);
+    if (!me) return null;
+    if (cur.id !== p) return began ? { title: 'Your Farkle game has started', body: g.log.length ? `It's ${cur.name}'s turn.` : `${cur.name} goes first.` } : null;
+    if (g.turn.dice) return null; // already rolling
+    const last = g.last, beat = F.toBeat(g), n = (x) => x.toLocaleString('en-US');
+    const news = !last ? '' : last.k === 'farkle' ? `${name(last.p)} farkled${last.n ? ` and lost ${n(last.n)}` : ''}. ` : `${name(last.p)} banked ${n(last.n)}. `;
+    return { title: "It's your turn in Farkle", body: news + (beat > 0 ? `This is your last turn, and ${n(beat)} or more takes the lead.` : g.log.length ? `You have ${n(me.score)}.` : 'You go first.') };
+  }
+  const keys = async () => { const had = db.kept('push'); if (had) return had; const made = await push.newKeys(); return db.kept('push') || db.keep('push', made); };
+  // The same pass is used again for some hours, since Apple doesn't want a new one each time.
+  async function passFor(k, sub) {
+    const aud = new URL(sub.endpoint).origin, name = `pass ${aud} ${sub.site}`, had = db.kept(name);
+    if (had && now() - had.made < 6 * HOUR) return had.jwt;
+    return db.keep(name, { jwt: await push.pass(k, aud, sub.site, now()), made: now() }).jwt;
+  }
+
   return {
+    saw,
+    pushKey: async () => ({ key: (await keys()).pub }),
+    async phone(me, { sub, off }, site) {
+      if (off !== undefined) { if (db.phonesOf(me).some((p) => p.endpoint === off)) db.dropPhone(off); return { on: false }; }
+      if (!push.goodSub(sub)) no('phone', 'This browser can\'t get notes from here.');
+      db.addPhone(me, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, site }, now(), MAX_PHONES);
+      return { on: true };
+    },
+    nextNote: () => db.nextNote(),
+    // Sends the notes that are due. Someone who has looked at the game since doesn't need one.
+    async sendNotes() {
+      const jobs = [];
+      for (const { person, id, since, began } of db.takeNotes(now(), NOTE_BATCH)) {
+        const note = (looked.get(person + ' ' + id) || 0) > since ? null : wording(db.get(id), person, began);
+        if (note) for (const sub of db.phonesOf(person)) jobs.push({ sub, note: { ...note, id } });
+      }
+      if (!jobs.length) return 0;
+      const k = await keys();
+      await Promise.all(jobs.map(async ({ sub, note }) => {
+        try {
+          const status = await send(sub, note, { keys: k, jwt: await passFor(k, sub), topic: note.id });
+          if (status === 404 || status === 410) db.dropPhone(sub.endpoint); // turned off on that phone
+          else if (status >= 300) console.error('note not sent', new URL(sub.endpoint).hostname, status);
+        } catch (e) { console.error('note not sent', new URL(sub.endpoint).hostname, String(e)); }
+      }));
+      return jobs.length;
+    },
+
     list: (me) => ({ games: db.gamesOf(me).map(({ id, g: { chat, reel, ...g } }) => ({ id, g })) }), // what was said, and the rolls to play back, only go with the game itself
 
     // A page from before there was a chat or a lobby doesn't say how far it has seen those (talk, hall), so it isn't told.
@@ -61,6 +124,7 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
         const fresh = F.rematch(g, me, t, Math.floor((random || Math.random)() * F.nextUp(g).length)), next = newId();
         db.put(next, { ...fresh, prev: id });
         db.put(id, { ...g, next, rev: g.rev + 1 });
+        tell(null, fresh, me, next);
         return { id: next };
       }
       if (cmd.do === 'delete') {
@@ -78,6 +142,7 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       if (safe.do === 'join' && !F.cleanName(safe.name)) no('name', 'Type your name first.');
       const next = F.apply(g, me, safe, t, { die, random });
       if (next.status === 'gone') db.del(id); else db.put(id, next);
+      saw(me, id); tell(g, next, me, id);
       return { g: next };
     },
     cutoffs: () => ({ played: now() - KEEP_DAYS * DAY, lobby: now() - LOBBY_DAYS * DAY, hour: Math.floor(now() / HOUR) }),
@@ -134,8 +199,17 @@ export async function handle(req, core) {
       key = key || newKey();
       return json({ me: await personOf(key), key }, 200, setKey(key)); // also keeps the cookie from running out
     }
+    // What the phone needs to know to keep Farkle on its Home Screen. An iPhone gives the app there its own cookies, so it
+    // starts from that person's own link and stays the same person.
+    if (path[0] === 'app' && path.length === 1 && !body) return json({ name: 'Farkle: Schratz edition', short_name: 'Farkle', id: '/', start_url: key ? '/#me-' + key : '/', scope: '/', display: 'standalone', background_color: '#0d6b72', theme_color: '#0d6b72', icons: [{ src: '/icon.png', sizes: '360x360', type: 'image/png' }] }, 200, { 'content-type': 'application/manifest+json' });
+    if (path[0] === 'push' && path.length === 1) {
+      if (!body) return json(await core.pushKey());
+      if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
+      return json(await core.phone(await personOf(key), body, url.origin));
+    }
     if (path[0] === 'games' && path.length <= 2) {
       const seen = (k) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+      if (path.length === 2 && !body && key) core.saw(await personOf(key), path[1]);
       if (path.length === 2 && !body) return json(core.read(path[1], seen('rev'), seen('talk'), seen('hall')));
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
       const me = await personOf(key);
