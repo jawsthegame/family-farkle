@@ -21,7 +21,8 @@
         && (g.status !== 'playing' || (int(g.turn.p, 0, n - 1) && int(g.turn.pts, 0, 1e9) && (!g.turn.dice || dice(g.turn))))
         && (!g.last || (int(g.last.p, 0, n - 1) && dice(g.last)))
         && (!g.chat || (Array.isArray(g.chat) && g.chat.length <= 200 && g.chat.every((m) => typeof m.name === 'string' && typeof m.text === 'string' && m.text.length <= 400 && Number.isFinite(m.at) && int(m.k, 0, 1e9) && (!m.fx || (typeof m.fx === 'string' && m.fx.length <= 20))))) && (g.talk === undefined || int(g.talk, 0, 1e9))
-        && (!g.next || /^[a-z]{4,12}$/.test(g.next));
+        && (!g.waiting || (Array.isArray(g.waiting) && g.waiting.length <= 8 && g.waiting.every((p) => typeof p.id === 'string' && typeof p.name === 'string'))) && (g.hall === undefined || int(g.hall, 0, 1e9))
+        && [g.next, g.prev].every((x) => !x || /^[a-z]{4,12}$/.test(x));
     } catch { return false; }
   }
 
@@ -50,7 +51,7 @@
         // Slow connection: make sure the lease is still ours and nothing changed before saving.
         const again = await doc.acquire({ holder: tab, ttlMs: 2000 });
         const now = again.acquired && (await doc.get());
-        if (!now || !now.exists || now.data().rev !== g.rev || (now.data().talk || 0) !== (g.talk || 0)) throw stale();
+        if (!now || !now.exists || now.data().rev !== g.rev || (now.data().talk || 0) !== (g.talk || 0) || (now.data().hall || 0) !== (g.hall || 0)) throw stale();
       }
       if (next.status === 'gone') await doc.delete(); else await doc.set(next);
       return next;
@@ -69,14 +70,21 @@
         let next;
         await locked(id, async (g) => {
           if (g.next && (await ref(g.next).get()).exists) { next = g.next; return g; }
-          const fresh = F.rematch(g, me, Date.now(), Math.floor(Math.random() * F.active(g).length));
+          const fresh = F.rematch(g, me, Date.now(), Math.floor(Math.random() * F.nextUp(g).length));
           next = newId();
-          await ref(next).set(fresh);
+          await ref(next).set({ ...fresh, prev: id });
           return { ...g, next, rev: g.rev + 1 };
         });
         return next;
       },
-      remove: (id) => ref(id).delete(),
+      async remove(id) {
+        const snap = await ref(id).get(), { prev = null, next = null } = snap.exists && sane(snap.data()) ? snap.data() : {};
+        await ref(id).delete();
+        // The game before this one now points at the game after it. Without one, its lobby opens again.
+        const after = !!prev && !!next && (await ref(next).get()).exists;
+        if (prev) await locked(prev, (g) => (g.next === id ? { ...g, next: after ? next : null, rev: g.rev + 1 } : g)).catch(() => {});
+        if (after) await locked(next, (g) => (g.prev === id ? { ...g, prev } : g)).catch(() => {});
+      },
       watch: (id, cb, fail) => ref(id).onSnapshot((s) => {
         if (!s.exists) { if (!s.metadata.fromCache) cb(null); return; }
         if (sane(s.data())) cb(s.data());
@@ -156,17 +164,17 @@
       async rematch(id) { return (await call('games/' + id, { do: 'again' })).id; },
       remove: (id) => call('games/' + id, { do: 'delete' }),
       watch(id, cb) {
-        let rev = 0, talk = 0;
+        let rev = 0, talk = 0, hall = 0;
         return poll(async () => {
           let d;
-          try { d = await call(`games/${id}?rev=${rev}&talk=${talk}`); } catch (e) { if (e.code === 'gone') { cb(null); return false; } throw e; }
+          try { d = await call(`games/${id}?rev=${rev}&talk=${talk}&hall=${hall}`); } catch (e) { if (e.code === 'gone') { cb(null); return false; } throw e; }
           if (d.same || !sane(d.g)) return false;
-          rev = d.g.rev; talk = d.g.talk || 0; cb(d.g); return true;
+          rev = d.g.rev; talk = d.g.talk || 0; hall = d.g.hall || 0; cb(d.g); return true;
         });
       },
       list(cb) {
         let was = '';
-        return poll(async () => { const d = await call('games'), now = JSON.stringify(d.games.map((x) => [x.id, x.g.rev, x.g.talk])); cb(d.games.filter((x) => sane(x.g)), false); const changed = now !== was; was = now; return changed; });
+        return poll(async () => { const d = await call('games'), now = JSON.stringify(d.games.map((x) => [x.id, x.g.rev, x.g.talk, x.g.hall])); cb(d.games.filter((x) => sane(x.g)), false); const changed = now !== was; was = now; return changed; });
       },
     };
   }

@@ -31,16 +31,16 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
   return {
     list: (me) => ({ games: db.gamesOf(me).map(({ id, g: { chat, ...g } }) => ({ id, g })) }), // what was said only goes with the game itself
 
-    // A page from before there was a chat doesn't say how far it has read (talk), so it only hears about moves.
-    read(id, rev, talk) {
+    // A page from before there was a chat or a lobby doesn't say how far it has seen those (talk, hall), so it isn't told.
+    read(id, rev, talk, hall) {
       const g = load(id);
-      return g.rev === rev && (talk === undefined || (g.talk || 0) === talk) ? { same: true } : { g };
+      return g.rev === rev && (talk === undefined || (g.talk || 0) === talk) && (hall === undefined || (g.hall || 0) === hall) ? { same: true } : { g };
     },
 
     // Whose private link this is, so a page can ask before it becomes that person.
     look(person) {
       const mine = db.gamesOf(person), g = mine[0] && mine[0].g;
-      return { name: g ? g.players.find((p) => p.id === person).name : '', games: mine.length };
+      return { name: g ? F.member(g, person).name : '', games: mine.length };
     },
 
     create(me, { name, target, open }, from = '') {
@@ -58,8 +58,8 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       const g = load(id), t = now();
       if (cmd.do === 'again') {
         if (g.next && db.get(g.next)) return { id: g.next };
-        const fresh = F.rematch(g, me, t, Math.floor((random || Math.random)() * F.active(g).length)), next = newId();
-        db.put(next, fresh);
+        const fresh = F.rematch(g, me, t, Math.floor((random || Math.random)() * F.nextUp(g).length)), next = newId();
+        db.put(next, { ...fresh, prev: id });
         db.put(id, { ...g, next, rev: g.rev + 1 });
         return { id: next };
       }
@@ -67,6 +67,10 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
         if (g.host !== me) no('host', 'Only the person who made the game can delete it.');
         if (g.status === 'playing') no('playing', 'A game that is still going can be left, not deleted.');
         db.del(id);
+        // The game before this one now points at the game after it. Without one, its lobby opens again.
+        const before = g.prev && db.get(g.prev), after = g.next && db.get(g.next);
+        if (before && before.next === id) db.put(g.prev, { ...before, next: after ? g.next : null, rev: before.rev + 1 });
+        if (after && after.prev === id) db.put(g.next, { ...after, prev: before ? g.prev : null });
         return { gone: true };
       }
       if (!F.anyRev(cmd) && g.rev !== cmd.rev) no('stale', 'The game moved on. Here is where it stands now.');
@@ -131,7 +135,8 @@ export async function handle(req, core) {
       return json({ me: await personOf(key), key }, 200, setKey(key)); // also keeps the cookie from running out
     }
     if (path[0] === 'games' && path.length <= 2) {
-      if (path.length === 2 && !body) return json(core.read(path[1], Number(url.searchParams.get('rev')), url.searchParams.has('talk') ? Number(url.searchParams.get('talk')) : undefined));
+      const seen = (k) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+      if (path.length === 2 && !body) return json(core.read(path[1], seen('rev'), seen('talk'), seen('hall')));
       if (!key) return json({ code: 'who', message: 'Reload the page and try again.' }, 401);
       const me = await personOf(key);
       if (path.length === 2) return json(core.act(me, path[1], body));

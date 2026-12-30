@@ -189,7 +189,7 @@ test('leaving: in the lobby, mid turn, as leader in the last round, and down to 
 test('skip only after a day; join rules; rematch', () => {
   let g = game(2); assert.throws(() => F.skip(g, 'b', 1000), err('wait')); assert.throws(() => F.skip(g, 'a', 9e9), err('wait'));
   g = F.skip(g, 'b', F.OPEN_WAIT); assert.equal(F.current(g).id, 'b');
-  assert.throws(() => F.join(g, 'z', 'Z', 1), err('started'));
+  assert.throws(() => F.join(g, 'a', 'Z', 1), err('joined'));
   let l = F.create({ id: 'a', name: '  Sam  ', now: 0 }); assert.equal(l.players[0].name, 'Sam');
   assert.throws(() => F.join(l, 'a', 'x', 0), err('joined')); assert.throws(() => F.start(l, 'a', 0), err('alone'));
   l = F.join(l, 'b', 'sam', 0); assert.equal(l.players[1].name, 'sam 2'); assert.throws(() => F.start(l, 'b', 0), err('host'));
@@ -250,4 +250,25 @@ test('the dice are fair', () => { const c = [0,0,0,0,0,0,0], N = 120000; for (le
 test('three 1s and then a fourth from the next roll are 1,100', () => {
   let g = five('11146'); g = F.roll(g, 'a', at(g, '111'), 2, dice('14')); g = F.bank(g, 'a', at(g, '1'), 3);
   assert.equal(g.last.n, 1100); assert.equal(g.players[0].score, 1100);
+});
+
+test('the lobby of a game that is going: watch, talk, and be in the next one, without touching a roll', () => {
+  let g = F.roll(game(2), 'a', [], 1, dice('112346')); const rev = g.rev, was = JSON.stringify(g), w = F.join(g, 'z', 'p1', 2); assert.equal(JSON.stringify(g), was);
+  assert.equal(w.rev, rev); assert.equal(w.hall, 1); assert.equal(w.updated, g.updated); assert.deepEqual(F.waiting(w), [{ id: 'z', name: 'p1 2' }]); assert.equal(w.players.length, 2);
+  assert.throws(() => F.join(w, 'z', 'Z', 2), err('joined')); assert.throws(() => F.roll(w, 'z', [], 2), err('turn')); assert.throws(() => F.skip(w, 'z', 9e12), err('wait')); assert.throws(() => F.draw(w, 'z', 3), err('host'));
+  assert.equal(F.apply(w, 'z', { do: 'say', text: 'Boo' }, 3).chat[0].name, 'p1 2'); assert.throws(() => F.apply(g, 'z', { do: 'say', text: 'Boo' }, 3), err('gone'));
+  assert.throws(() => F.remove(w, 'z', 'b', 3), err('host')); let x = F.remove(w, 'z', 'a', 3); assert.equal(x.hall, 2); assert.equal(x.rev, rev); assert.deepEqual(F.waiting(x), []); assert.equal(F.waiting(F.remove(w, 'z', 'z', 3)).length, 0);
+  // Someone who left can wait for the next one. It ends with one player and a lobby, and that is enough for a next game.
+  x = F.join(F.remove(w, 'b', 'b', 4), 'b', 'P1', 5); assert.equal(x.status, 'over'); assert.deepEqual(F.nextUp(x).map((p) => p.id), ['a', 'z', 'b']); assert.equal(F.waiting(x)[1].name, 'P1');
+  assert.throws(() => F.rematch(x, 'z', 6), err('gone')); const r = F.rematch(x, 'a', 6, 1); assert.deepEqual(r.players.map((p) => [p.id, p.name, p.score]), [['a', x.players[0].name, 0], ['z', 'p1 2', 0], ['b', 'P1', 0]]); assert.equal(F.current(r).id, 'z'); assert.equal(r.waiting, undefined);
+  assert.throws(() => F.join({ ...x, next: 'bcdfgh' }, 'q', 'Q', 6), err('next'));
+  // Seats run out: the rest stay in line.
+  let f = game(7); for (let i = 0; i < 8; i++) f = F.join(f, 'w' + i, 'w' + i, 1); assert.throws(() => F.join(f, 'q', 'q', 1), err('full')); const n = F.rematch(F.draw(f, 'a', 2), 'a', 3); assert.equal(n.players.length, 8); assert.equal(n.players[7].id, 'w0'); assert.deepEqual(n.waiting.map((p) => p.id), ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7']);
+});
+
+test('the host can end a game as a draw, whoever is rolling, and nobody else can', () => {
+  let g = F.roll(jump(game(3), [2000, 900, 0]), 'a', [], 1, dice('112346')); assert.throws(() => F.draw(g, 'b', 2), err('host'));
+  g = F.draw(g, 'a', 2); assert.equal(g.status, 'over'); assert.equal(g.winner, null); assert.equal(g.draw, true); assert.equal(g.turn, null); assert.deepEqual(g.players.map((p) => p.score), [2000, 900, 0]); assert.equal(g.log.at(-1).k, 'draw');
+  assert.throws(() => F.draw(g, 'a', 3), err('over')); assert.throws(() => F.draw(F.create({ id: 'a', name: 'A', now: 0 }), 'a', 3), err('over')); assert.equal(F.anyRev({ do: 'draw' }), true); assert.equal(F.rematch(g, 'b', 4).draw, undefined);
+  g = F.draw(F.remove(game(3), 'a', 'a', 1), 'b', 2); assert.equal(g.draw, true, 'the game passes to the next host');
 });

@@ -11,6 +11,17 @@ test('the number of games stays right, and seats follow the players', async () =
   s.core.act('a', id, { do: 'leave' }); assert.equal(s.db.count(), 0); assert.equal(rows(s, 'games'), 0); assert.equal(rows(s, 'seats'), 0);
   s.db.del(id); assert.equal(s.db.count(), 0); s.close(); });
 
+test('someone in the lobby of a game sees it in their list, and keeps one seat in the next', async () => {
+  const s = await site(), { id } = s.core.create('a', O); s.core.act('b', id, { do: 'join', name: 'Ben' }); s.core.act('a', id, { do: 'start', rev: 2 }); const g = s.core.act('c', id, { do: 'join', name: 'Cy', rev: 1 }).g;
+  assert.throws(() => s.core.act('d', id, { do: 'join', name: ' ' }), (e) => e.code === 'name'); assert.equal(s.core.list('c').games[0].g.waiting[0].name, 'Cy'); assert.deepEqual(s.core.look('c'), { name: 'Cy', games: 1 }); assert.equal(rows(s, 'seats'), 3);
+  assert.equal(s.core.read(id, g.rev, 0, 0).g.hall, 1); assert.deepEqual(s.core.read(id, g.rev, 0, 1), { same: true }); assert.deepEqual(s.core.read(id, g.rev, 0), { same: true }, 'a page from before the lobby is not told over and over');
+  s.core.act('c', id, { do: 'leave' }); assert.equal(rows(s, 'seats'), 2); s.core.act('c', id, { do: 'join', name: 'Cy' }); s.core.act('b', id, { do: 'leave' }); s.core.act('b', id, { do: 'join', name: 'Ben' }); assert.equal(rows(s, 'seats'), 3);
+  const next = s.core.act('a', id, { do: 'again' }).id; assert.deepEqual(s.db.get(next).players.map((p) => p.name), ['Ann', 'Cy', 'Ben']); assert.equal(s.core.act('c', id, { do: 'again' }).id, next); assert.equal(rows(s, 'seats'), 6); s.close(); });
+
+test('deleting a game in the middle joins up the games on either side of it', async () => {
+  const s = await site(), a = s.core.create('a', O).id; s.core.act('b', a, { do: 'join', name: 'Ben' }); s.core.act('a', a, { do: 'start', rev: 2 }); const next = (id) => { s.core.act('a', id, { do: 'draw' }); return s.core.act('a', id, { do: 'again' }).id; }, b = next(a), c = next(b);
+  s.core.act('a', b, { do: 'delete' }); assert.equal(s.db.get(a).next, c); assert.equal(s.db.get(c).prev, a); s.core.act('a', c, { do: 'draw' }); s.core.act('a', c, { do: 'delete' }); assert.equal(s.db.get(a).next, null); s.close(); });
+
 test('cleaning takes old games and games that never started, and leaves the rest', async () => {
   const s = await site(), at = (days) => { s.skew = days * DAY; }, start = (id) => { s.core.act('b', id, { do: 'join', name: 'B' }); s.core.act('a', id, { do: 'start', rev: 2 }); };
   const old = s.core.create('a', O).id; start(old); at(100); const kept = s.core.create('a', O).id; start(kept); const never = s.core.create('a', O).id; at(113); const waiting = s.core.create('a', O).id;

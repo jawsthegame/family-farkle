@@ -32,9 +32,15 @@ You need 750 in one turn to get on the board (this can be turned off per game). 
 `DICE` and `OPEN` in the same file set the number of dice and the points to open. The rules also work with six dice, which adds three pairs, four of a kind and a pair, and two triplets.
 
 ## Trash talk and reactions
-Each game has a chat for its players, from the lobby to the end, and it carries on into the next game after Play again. Six reactions fly over everyone's screen with the sender's name, also when someone opens the game later. Anyone with the game's link can read the chat, but only players can write. The latest 100 messages are kept, and one person can send 5 messages or 8 reactions in 10 seconds. Change the reactions in `REACTIONS` in `page/engine.js`.
+Each game has a chat for its players, from the lobby to the end, and it carries on into the next game after Play again. Six reactions fly over everyone's screen with the sender's name, also when someone opens the game later. Anyone with the game's link can read the chat, but only players and people in its lobby can write. The latest 100 messages are kept, and one person can send 5 messages or 8 reactions in 10 seconds. Change the reactions in `REACTIONS` in `page/engine.js`.
 
 Someone's first points in a game get a banner and confetti on every phone, once.
+
+## Lobby
+Anyone who opens the link of a game that is going watches it live. If they type a name they are in its lobby: they can write in the trash talk, and they are in the next game when one of the players taps Play again. Their page then goes there by itself. The lobby holds 8. If the next game has no seat left, they stay in line for the one after. The person who made the game can take someone out of the lobby.
+
+## Ending early
+The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "End, leave or remove". Nobody wins and the scores stay up.
 
 ## How it is built
 - `page/engine.js`: the rules. No screen and no storage. The server uses the same file.
@@ -48,4 +54,4 @@ Someone's first points in a game get a banner and confetti on every phone, once.
 People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Search engines are asked to leave the site out, since it carries the family's name. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour, and the addresses are kept for about a day to count that. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
-`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
+`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.

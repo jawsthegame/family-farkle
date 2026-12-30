@@ -197,17 +197,29 @@
   }
   function note(g, entry) { g.log.push(entry); if (g.log.length > LOG_MAX) g.log.shift(); }
 
+  // Joining a game that is already going puts you in its lobby: you watch this one and are in the next.
   function join(g0, id, name, now) {
-    if (g0.status !== 'lobby') no('started', 'This game has already started.');
-    if (seat(g0, id) >= 0) no('joined', 'You are already in this game.');
-    if (g0.players.length >= MAX_PLAYERS) no('full', 'This game is full.');
-    const wanted = cleanName(name) || 'Player';
+    const open = g0.status === 'lobby';
+    if (open ? seat(g0, id) >= 0 : member(g0, id)) no('joined', 'You are already in this game.');
+    if (!open && g0.next) no('next', 'The next game has already started. Go there to watch it.');
+    if ((open ? g0.players : waiting(g0)).length >= MAX_PLAYERS) no('full', open ? 'This game is full.' : 'The lobby is full.');
+    const wanted = cleanName(name) || 'Player', taken = [...g0.players, ...waiting(g0)].filter((p) => p.id !== id).map((p) => p.name.toLowerCase());
     let label = wanted;
-    for (let n = 2; g0.players.some((p) => p.name.toLowerCase() === label.toLowerCase()); n++) label = cut(wanted, 14) + ' ' + n;
+    for (let n = 2; taken.includes(label.toLowerCase()); n++) label = cut(wanted, 14) + ' ' + n;
+    if (!open) return inLobby(g0, [...waiting(g0), { id, name: label }]);
     const g = begin(copy(g0), now);
     g.players.push(newPlayer(id, label));
     return g;
   }
+
+  // ---- the lobby of a game that is going -------------------------------------
+  // People in it watch, can talk, and are in the next game. Like talk, coming and going leaves rev alone, so it never
+  // spoils a roll. `hall` counts it instead.
+  const waiting = (g) => g.waiting || [];
+  const inLobby = (g0, who) => { const g = copy(g0); g.waiting = who; g.hall = (g.hall || 0) + 1; return g; };
+  const member = (g, id) => active(g).find((p) => p.id === id) || waiting(g).find((p) => p.id === id);
+  // Who plays the next game: everyone still here, then the lobby in the order they came, as far as there are seats.
+  const nextUp = (g) => [...active(g), ...waiting(g)].slice(0, MAX_PLAYERS);
 
   function start(g0, id, now, first = 0) {
     if (g0.status !== 'lobby') no('started', 'This game has already started.');
@@ -317,6 +329,11 @@
 
   // Leave, or be taken out by the host. `by` is whoever asked for it.
   function remove(g0, id, by, now) {
+    if (waiting(g0).some((p) => p.id === id)) {
+      if (by !== id && by !== g0.host) no('host', 'Only the person who made the game can remove someone.');
+      if (g0.next) no('next', by === id ? 'The next game has already started. You can leave it there.' : 'The next game has already started. You can remove them there.');
+      return inLobby(g0, waiting(g0).filter((p) => p.id !== id));
+    }
     const i = seat(g0, id);
     if (i < 0) no('gone', 'That player is not in this game.');
     if (by !== id && by !== g0.host) no('host', 'Only the person who made the game can remove a player.');
@@ -339,6 +356,15 @@
     return g;
   }
 
+  // The host can stop a game at any time. Nobody wins, and the scores stay as they were.
+  function draw(g0, by, now) {
+    if (g0.host !== by) no('host', 'Only the person who made the game can end it.');
+    if (g0.status !== 'playing') no('over', 'This game is not being played right now.');
+    const g = begin(copy(g0), now);
+    note(g, { k: 'draw', p: seat(g, by) });
+    return Object.assign(g, { status: 'over', turn: null, last: null, winner: null, draw: true });
+  }
+
   const canSkip = (g, by, now) => g.status === 'playing' && current(g).id !== by && seat(g, by) >= 0
     && !g.players[seat(g, by)].left && now - g.turn.at >= OPEN_WAIT;
 
@@ -353,14 +379,16 @@
 
   function rematch(g0, id, now, first = 0) {
     if (g0.status !== 'over') no('playing', 'This game is not over yet.');
-    const who = active(g0);
-    if (!who.some((p) => p.id === id)) no('gone', 'You were not in this game at the end.');
+    const who = nextUp(g0);
+    if (!active(g0).some((p) => p.id === id)) no('gone', 'You were not in this game at the end.');
     if (who.length < 2) no('alone', 'You need at least two players.');
     const g = create({ id: who.some((p) => p.id === g0.host) ? g0.host : who[0].id, name: 'x', target: g0.rules.target, open: g0.rules.open, dice: sizeOf(g0), now });
     g.players = who.map((p) => newPlayer(p.id, p.name));
     g.status = 'playing';
     g.turn = freshTurn(first % who.length, now);
     g.again = true;
+    const rest = waiting(g0).filter((p) => !who.some((q) => q.id === p.id));
+    if (rest.length) g.waiting = copy(rest); // no seat left, so they are first in line for the one after
     if (g0.chat) g.chat = copy(g0.chat).map((m) => ({ ...m, k: 0 })); // the trash talk goes on
     return g;
   }
@@ -376,7 +404,7 @@
     g.chat = g.chat.slice(-CHAT_MAX);
     return g;
   }
-  const talker = (g, id) => g.players.find((x) => x.id === id && !x.left) || no('gone', 'Only players in this game can talk here.');
+  const talker = (g, id) => member(g, id) || no('gone', 'Only players and people in the lobby can talk here.');
   function react(g, id, fx, now) {
     const p = talker(g, id);
     if (!Object.keys(REACTIONS).includes(fx)) no('move', 'That is not a reaction.');
@@ -401,13 +429,14 @@
       case 'leave': return remove(g, who, who, now);
       case 'remove': return remove(g, cmd.who, who, now);
       case 'skip': return skip(g, who, now);
+      case 'draw': return draw(g, who, now);
       case 'say': return say(g, who, cmd.text, now);
       case 'react': return react(g, who, cmd.fx, now);
       default: return no('move', 'That is not a move.');
     }
   }
-  // Joining, leaving and talking are fine even if someone else moved a moment ago. Everything else is not.
-  const anyRev = (cmd) => ['join', 'leave', 'remove', 'say', 'react'].includes(cmd && cmd.do);
+  // Joining, leaving, talking and calling it a draw are fine even if someone else moved a moment ago. Everything else is not.
+  const anyRev = (cmd) => ['join', 'leave', 'remove', 'draw', 'say', 'react'].includes(cmd && cmd.do);
 
   // Points the current player still needs to go in front, during the last round.
   function toBeat(g) {
@@ -417,7 +446,7 @@
   }
 
   const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, cleanSay, SAY_MAX, REACTIONS, create, join, start, roll, bank,
-    bankBlock, remove, skip, canSkip, rematch, current, active, seat, toBeat };
+    bankBlock, remove, draw, waiting, member, nextUp, skip, canSkip, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
