@@ -22,7 +22,7 @@ export function createDb(run, together) {
     put: (id, g) => together(() => {
       if (!has(id)) run('UPDATE total SET n = n + 1 WHERE one = 1');
       run('INSERT OR REPLACE INTO games (id, game, updated, lobby) VALUES (?, ?, ?, ?)', id, JSON.stringify(g), g.updated, g.status === 'lobby' ? 1 : 0);
-      const now = g.players.filter((p) => !p.left).map((p) => p.id), was = run('SELECT person FROM seats WHERE id = ?', id).map((r) => r.person);
+      const now = [...g.players.filter((p) => !p.left), ...(g.waiting || [])].map((p) => p.id), was = run('SELECT person FROM seats WHERE id = ?', id).map((r) => r.person);
       for (const p of now) if (!was.includes(p)) run('INSERT INTO seats (person, id) VALUES (?, ?)', p, id);
       for (const p of was) if (!now.includes(p)) run('DELETE FROM seats WHERE person = ? AND id = ?', p, id);
     }),
