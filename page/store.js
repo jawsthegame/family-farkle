@@ -22,7 +22,7 @@
         && (!g.last || (int(g.last.p, 0, n - 1) && dice(g.last)))
         && (!g.chat || (Array.isArray(g.chat) && g.chat.length <= 200 && g.chat.every((m) => typeof m.name === 'string' && typeof m.text === 'string' && m.text.length <= 400 && Number.isFinite(m.at) && int(m.k, 0, 1e9) && (!m.fx || (typeof m.fx === 'string' && m.fx.length <= 20))))) && (g.talk === undefined || int(g.talk, 0, 1e9))
         && (!g.waiting || (Array.isArray(g.waiting) && g.waiting.length <= 8 && g.waiting.every((p) => typeof p.id === 'string' && typeof p.name === 'string'))) && (g.hall === undefined || int(g.hall, 0, 1e9))
-        && (!g.next || /^[a-z]{4,12}$/.test(g.next));
+        && [g.next, g.prev].every((x) => !x || /^[a-z]{4,12}$/.test(x));
     } catch { return false; }
   }
 
@@ -72,12 +72,17 @@
           if (g.next && (await ref(g.next).get()).exists) { next = g.next; return g; }
           const fresh = F.rematch(g, me, Date.now(), Math.floor(Math.random() * F.nextUp(g).length));
           next = newId();
-          await ref(next).set(fresh);
+          await ref(next).set({ ...fresh, prev: id });
           return { ...g, next, rev: g.rev + 1 };
         });
         return next;
       },
-      remove: (id) => ref(id).delete(),
+      async remove(id) {
+        const snap = await ref(id).get(), prev = snap.exists && snap.data().prev;
+        await ref(id).delete();
+        // The game before this one stops pointing here, so its lobby opens again.
+        if (typeof prev === 'string' && /^[a-z]{4,12}$/.test(prev)) await locked(prev, (g) => (g.next === id ? { ...g, next: null, rev: g.rev + 1 } : g)).catch(() => {});
+      },
       watch: (id, cb, fail) => ref(id).onSnapshot((s) => {
         if (!s.exists) { if (!s.metadata.fromCache) cb(null); return; }
         if (sane(s.data())) cb(s.data());

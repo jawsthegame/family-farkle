@@ -59,7 +59,7 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
       if (cmd.do === 'again') {
         if (g.next && db.get(g.next)) return { id: g.next };
         const fresh = F.rematch(g, me, t, Math.floor((random || Math.random)() * F.nextUp(g).length)), next = newId();
-        db.put(next, fresh);
+        db.put(next, { ...fresh, prev: id });
         db.put(id, { ...g, next, rev: g.rev + 1 });
         return { id: next };
       }
@@ -67,6 +67,8 @@ export function createCore(db, { now = Date.now, die, random } = {}) {
         if (g.host !== me) no('host', 'Only the person who made the game can delete it.');
         if (g.status === 'playing') no('playing', 'A game that is still going can be left, not deleted.');
         db.del(id);
+        const before = g.prev && db.get(g.prev); // the game before this one stops pointing here, so its lobby opens again
+        if (before && before.next === id) db.put(g.prev, { ...before, next: null, rev: before.rev + 1 });
         return { gone: true };
       }
       if (!F.anyRev(cmd) && g.rev !== cmd.rev) no('stale', 'The game moved on. Here is where it stands now.');

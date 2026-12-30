@@ -62,7 +62,8 @@
 
   function go(view, id = null) {
     stopWatch?.(); stopList?.(); stopWatch = stopList = null; endParty(); fxStage.replaceChildren();
-    if (id !== ui.id) { talk.box.value = ''; talk.drawn = ''; talkSay(''); hall.box.value = recall('name'); }
+    if (id !== ui.id) { talk.box.value = ''; talk.drawn = ''; talkSay(''); }
+    ui.backTo = null;
     Object.assign(ui, { view, id, game: null, sel: [], sure: '', msg: '', bad: false, busy: false, shake: false, drawn: 0, fresh: 0, copied: '', missing: false });
     const want = view === 'game' ? (id === 'phone' ? 'one-phone' : 'game-' + id) : view === 'new' ? 'new-game' : 'games';
     if (location.hash.slice(1) !== want && !(want === 'games' && !location.hash)) { try { location.hash = want; } catch { /* the page still works */ } }
@@ -111,11 +112,15 @@
     if (g) hearTalk(ui.game ? ui.game.talk || 0 : perGame('read')[ui.id] ?? (g.again ? 0 : null), g);
     ui.game = g;
     if (quiet && talk.el.parentNode === app) return drawTalk(g); // only something new to read, so leave the rest of the screen alone
-    if (was && g && !same && !was.next && g.next && waits(g) && !ui.busy) return go('game', g.next); // the game they were waiting for
+    if (was && g && !same && !was.next && g.next && waits(g) && !ui.busy) { // the game they were waiting for. What they were typing comes along.
+      const typed = talk.busy === ui.id ? '' : talk.box.value, at = document.activeElement === talk.box;
+      go('game', g.next); talk.box.value = typed; ui.backTo = at ? talk.box : null;
+      return;
+    }
     if (was && g && (g.hall || 0) > (was.hall || 0)) { const came = F.waiting(g).filter((p) => p.id !== me && !waits(was, p.id)); if (came.length) live.textContent = `${list(came.map((p) => p.name))} ${came.length > 1 ? 'are' : 'is'} in the lobby.`; }
     if (same) return render();
     if (g) checkBoard(g);
-    if (ui.game) { ui.sel = g.turn?.dice && mine(g) ? g.turn.dice.map((_, i) => i).filter((i) => F.isHeld(g.turn, i)) : []; ui.sure = ''; } // held dice stay picked until let go
+    if (ui.game) { ui.sel = g.turn?.dice && mine(g) ? g.turn.dice.map((_, i) => i).filter((i) => F.isHeld(g.turn, i)) : []; if (!(ui.sure === 'draw' && g.status === 'playing' && Date.now() - ui.sureAt < 10000)) ui.sure = ''; } // held dice stay picked until let go
     if (g?.draw && was && !was.draw) live.textContent = drawLine(g);
     if (g?.last && !(ui.id !== 'phone' && ui.drawn === 0)) announce(g);
     render();
@@ -144,9 +149,11 @@
     if (ui.id === 'phone' || g.next) return null;
     const who = F.waiting(g), over = g.status === 'over', plays = F.active(g).some((p) => p.id === me), host = g.host === me, waitsHere = waits(g), out = [h('h2', { id: 'hall' }, 'Lobby')];
     hall.go.disabled = ui.busy;
-    if (who.length) out.push(h('p', { class: 'soft' }, over ? 'In the next game:' : 'Watching, and in the next game:'), h('ul', { class: 'scores', id: 'hall-list' }, who.map((p) => h('li', null, h('span', { class: 'who' }, p.name), p.id === me && h('span', { class: 'tag' }, 'You'),
-      host && p.id !== me && h('button', { type: 'button', class: 'link', id: 'rm-' + p.id, disabled: ui.busy, onclick: () => act({ do: 'remove', who: p.id }) }, 'Remove')))));
-    if (waitsHere) out.push(h('p', { class: 'plain' }, !F.nextUp(g).some((p) => p.id === me) ? `The next game already has ${F.MAX_PLAYERS} players. You keep your place in line for the one after.` : over ? "You're in the next game. It starts as soon as one of the players taps Play again." : "You're in the next game. It starts once this one is over and one of the players taps Play again. Until then you can watch and talk trash."),
+    if (hall.form.parentNode !== app) hall.box.value = recall('name');
+    const isIn = (p) => F.nextUp(g).some((q) => q.id === p.id), rows = (title, ps) => ps.length > 0 && [h('p', { class: 'soft' }, title), h('ul', { class: 'scores' }, ps.map((p) => h('li', null, h('span', { class: 'who' }, p.name), p.id === me && h('span', { class: 'tag' }, 'You'),
+      host && p.id !== me && h('button', { type: 'button', class: 'link', id: 'rm-' + p.id, disabled: ui.busy, onclick: () => act({ do: 'remove', who: p.id }) }, 'Remove'))))];
+    if (who.length) out.push(h('div', { id: 'hall-list', style: 'display:grid;gap:10px' }, rows(over ? 'In the next game:' : 'Watching, and in the next game:', who.filter(isIn)), rows(`In line for the one after, since a game has ${F.MAX_PLAYERS} seats:`, who.filter((p) => !isIn(p)))));
+    if (waitsHere) out.push(h('p', { class: 'plain' }, !isIn({ id: me }) ? `The next game already has ${F.MAX_PLAYERS} players. You can watch it, and you keep your place in line for the one after.` : over ? "You're in the next game. It starts as soon as one of the players taps Play again." : "You're in the next game. It starts once this one is over and one of the players taps Play again. Until then you can watch and talk trash."),
       h('button', { type: 'button', class: 'link', id: 'hall-out', style: 'justify-self:start', disabled: ui.busy, onclick: () => act({ do: 'leave' }) }, 'Leave the lobby'));
     else if (plays) out.push(h('p', { class: 'soft small' }, `${who.length ? '' : 'Nobody is waiting. '}Anyone who opens the link can watch, and get in the next game.`), copyBox('invite', 'Copy a link to watch or join', `Watch our game of Farkle, the Schratz edition, and get in the next one: ${gameLink() || 'open the Farkle page and look under Watch'}`));
     else if (ui.readOnly) return who.length ? h('section', null, out) : null;
@@ -347,7 +354,7 @@
 
   const btn = (id, label, onclick, cls = '', off = false) => h('button', { id, class: 'btn ' + cls, type: 'button', disabled: off, onclick }, label);
   // Asks once more in place before doing something that can't be undone.
-  const sureBtn = (id, label, sure, onclick) => btn(id, ui.sure === id ? sure : label, () => { if (ui.sure === id) { ui.sure = ''; onclick(); } else { ui.sure = id; render(); } }, ui.sure === id ? 'sun full' : 'alt full', ui.busy);
+  const sureBtn = (id, label, sure, onclick) => btn(id, ui.sure === id ? sure : label, () => { if (ui.sure === id) { ui.sure = ''; onclick(); } else { ui.sure = id; ui.sureAt = Date.now(); render(); } }, ui.sure === id ? 'sun full' : 'alt full', ui.busy);
 
   function fold(key, title, ...kids) {
     const d = h('details', { open: !!ui.open[key] }, h('summary', { id: 'fold-' + key }, title), h('div', null, kids));
@@ -409,7 +416,7 @@
     else if (g.status === 'over') { const w = g.players.find((p) => p.id === g.winner); sub = `${w ? w.name + ' won' : g.draw ? 'A draw' : 'Nobody won'}, ${ago(g.updated)}`; side = w ? num(w.score) : ''; }
     else if (cur.id === me) { sub = `Your turn, since ${ago(g.turn.at)}`; side = 'Play'; cls = 'now'; }
     else { sub = `${cur.name}'s turn, since ${ago(g.turn.at)}`; side = my && !my.left ? num(my.score) : 'Watch'; }
-    if (inHall && !g.next) sub += ". You're in the next game";
+    if (inHall && !g.next) sub += F.nextUp(g).some((p) => p.id === me) ? ". You're in the next game" : ". You're in the lobby";
     const unread = F.member(g, me) ? (g.talk || 0) - (perGame('read')[id] || 0) : 0;
     if (unread > 0) sub += `. ${unread} new in the trash talk`;
     return h('li', null, h('button', { type: 'button', class: cls, id: 'g-' + id, onclick: () => go('game', id) }, h('b', null, title), h('span', null, sub), h('i', null, side)));
@@ -621,6 +628,7 @@
     for (const c of [...app.childNodes]) if (!all.includes(c)) c.remove(); // draw around the chat and the name box, so the keyboard stays up
     let next = app.firstChild;
     for (const x of all) { if (x === next) next = x.nextSibling; else app.insertBefore(x, next); }
+    if (ui.backTo?.isConnected) { ui.backTo.focus({ preventScroll: true }); ui.backTo = null; }
     if (fid && document.activeElement !== at) { const el = document.getElementById(fid); if (el && !el.disabled) { el.focus({ preventScroll: true }); if (caret) el.setSelectionRange(...caret); } }
     throwDice();
   }

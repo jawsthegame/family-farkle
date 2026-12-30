@@ -331,6 +331,7 @@
   function remove(g0, id, by, now) {
     if (waiting(g0).some((p) => p.id === id)) {
       if (by !== id && by !== g0.host) no('host', 'Only the person who made the game can remove someone.');
+      if (g0.next) no('next', by === id ? 'The next game has already started, with you in it. You can leave it there.' : 'The next game has already started. You can remove them there.');
       return inLobby(g0, waiting(g0).filter((p) => p.id !== id));
     }
     const i = seat(g0, id);
