@@ -188,7 +188,7 @@
     const sum = (i, k, n) => later.reduce((t, x) => t + (x.p === i && x.k === k ? n(x) : 0), 0);
     const done = !pick && s.k !== 'roll', turn = { p: s.p, dice: done ? null : dice, kept, held, pts: done ? 0 : s.n, rolls: 1, hot: !pick && !!s.hot, at: g.turn?.at ?? g.updated };
     return { ...g, status: 'playing', winner: null, turn, last: done ? { k: s.k, p: s.p, n: s.n, dice, kept, held } : null,
-      final: g.final && later.some((x) => x.k === 'bank' && g.players[x.p].id === g.final.by) ? null : g.final,
+      final: g.final && g.players.some((p, i) => p.id === g.final.by && p.score - sum(i, 'bank', (x) => x.n) < g.rules.target) ? null : g.final, // not before the bank that starts the last round
       players: g.players.map((p, i) => ({ ...p, score: Math.max(0, p.score - sum(i, 'bank', (x) => x.n)), farkles: (p.farkles || 0) - sum(i, 'farkle', () => 1) })) };
   }
   // Into the next game from the lobby of this one. What they were typing comes along.
@@ -528,6 +528,7 @@
     r ? (r.open ? `To get on the board you need ${num(r.open)} in one turn. After that you can bank any amount.` : 'You can bank any amount from your first turn.')
       : `To get on the board you need ${F.OPEN} in one turn, unless you turn that off when you start.`,
     `When someone banks ${r ? num(r.target) : 'the winning score'} or more, everyone else gets one last turn. The highest score wins, and a tie goes to whoever got there first.`,
+    'Whoever made the game can skip someone who is away. They get a catch-up turn right after their next one, or in the last round, one turn at the end.',
   ].map((t) => h('li', null, t)));
 
   // The picture on the first screen: a cup throwing dice, drawn as cubes with three lit faces.
@@ -665,7 +666,7 @@
   function scoreboard(g) {
     const cur = F.current(g);
     return h('ul', { class: 'scores' + (g.players.length > 3 ? ' many' : ''), 'aria-label': 'Scores' }, g.players.map((p) => {
-      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : p.id === me && ui.id !== 'phone' ? 'You' : '';
+      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : F.owed(g, p) ? 'Skipped' : p.id === me && ui.id !== 'phone' ? 'You' : '';
       return h('li', { class: (cur && cur.id === p.id) || p.id === g.winner ? 'now' : p.left ? 'left' : '', 'aria-current': cur && cur.id === p.id ? 'true' : null },
         h('span', { class: 'bar', style: `width:${Math.min(100, (100 * p.score) / g.rules.target)}%` }), h('span', { class: 'who' }, p.name), tag && h('span', { class: 'tag' }, tag), h('span', { class: 'pts' }, num(p.score)));
     }));
@@ -695,9 +696,10 @@
     const picked = (list) => (list || []).map((i) => t.dice[i]).sort(), news = t.dice ? ui.sel.filter((i) => !F.isHeld(t, i)) : [], holding = picked(j.hold);
     const free = Array.from({ length: size }, (_, i) => i).filter((i) => !t.kept[i]), left = free.length - ui.sel.length, one = ui.id === 'phone';
     const block = t.dice && pts ? F.bankBlock(g, total) : '', need = F.toBeat(g);
+    const lastLog = g.log.at(-1), skipped = !t.dice && lastLog?.k === 'skip' ? g.players[lastLog.p] : null, self = !one && g.players.find((p) => p.id === me), mineOwed = self ? F.owed(g, self) : 0;
     let msg = ui.msg;
     if (!msg && my && !ui.busy) {
-      if (!t.dice) msg = one ? `${cur.name}, it's your turn.` : "It's your turn.";
+      if (!t.dice) msg = (one ? cur.name + ', ' : '') + (t.extra ? "this is your catch-up turn." : skipped && skipped.id !== cur.id ? `${skipped.name} was skipped, so it's your turn.` : "it's your turn.") + (F.owed(g, cur) ? ` ${F.owed(g, cur) > 1 ? `${F.owed(g, cur)} catch-up turns come` : 'A catch-up turn comes'} right after it.` : ''), msg = msg[0].toUpperCase() + msg.slice(1);
       else if (!ui.sel.length) msg = 'Tap the dice you want to keep.';
       else if (j.why) msg = pts && !block ? `${j.why.slice(0, -1)}, or bank.` : j.why + (block ? ' ' + block : '');
       else if (!news.length) msg = 'Tap any new dice you want to keep, or roll on.';
@@ -707,11 +709,12 @@
     }
     const film = ui.film, step = film?.steps[0], behind = film && (film.steps.length > 1 || mine(ui.game) || ui.game.status !== 'playing');
     if (film && !ui.msg) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
-    if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `Waiting for ${cur.name}.`;
+    if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `${skipped ? `${skipped.id === me ? 'You were' : skipped.name + ' was'} skipped. ` : ''}Waiting for ${cur.name}${t.extra ? "'s catch-up turn" : ''}.`;
     const best = my && t.dice ? F.bestChoice(t) : null;
     const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me);
     return [scoreboard(g),
       need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last turn for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
+      !my && !film && mineOwed > 0 && h('p', { class: 'notice', id: 'owed' }, !self.owed ? 'You were skipped, so your last turn comes at the end.' : mineOwed > 1 ? `You were skipped, so you get ${mineOwed} catch-up turns right after your next one.` : 'You were skipped, so you get a catch-up turn right after your next one.'),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
         h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
@@ -722,13 +725,20 @@
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
-        skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
+        skipOk && skipBtn(g)),
       !my && !behind && (inIt || waits(g)) && bellBox(),
       !inIt && !waits(g) && h('p', { class: 'plain' }, 'You are watching this game.' + (site ? ' If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.' : '')),
       !inIt && lobbyBox(g),
       talkBox(g),
       inIt && lobbyBox(ui.game),
       extras(film ? { ...g, status: ui.game.status } : g, inIt)];
+  }
+
+  // What the player gets back is on the button, so nobody skips someone without knowing it.
+  function skipBtn(g) {
+    const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts;
+    return sureBtn('skip', you ? 'Skip my turn for now' : `Skip ${cur.name}'s turn`, F.skipLoses(g) ? `Tap again. It's the last round, so ${you ? 'you get' : `${cur.name} gets`} no other turn`
+      : `Tap again. ${you ? 'You get' : `${cur.name} gets`} a ${g.final ? 'turn at the end' : 'catch-up turn'}${pts ? `, but loses these ${num(pts)}` : ''}`, () => act({ do: 'skip' }, { who: ui.id === 'phone' ? g.host : me }));
   }
 
   function extras(g, inIt) {
@@ -738,7 +748,8 @@
       g.log.length > 0 && fold('log', 'Turn by turn', h('ul', { class: 'log' }, [...g.log].reverse().map((e) => h('li', null, h('span', null, `${g.players[e.p].name} ${words[e.k] || ''}`), h('b', null, e.k === 'bank' ? '+' + num(e.n) : e.k === 'farkle' && e.n ? 'lost ' + num(e.n) : ''))))),
       fold('scores', 'What scores', combos()),
       fold('rules', 'Rules', rules(g.rules)),
-      inIt && g.status === 'playing' && fold('more', one ? 'End or leave' : host ? 'End, leave or remove' : 'Leave',
+      inIt && g.status === 'playing' && fold('more', one ? 'Skip, end or leave' : host ? 'Skip, end, leave or remove' : 'Leave',
+        !ui.film && (one || (host && F.current(g).id === me)) && F.canSkip(g, one ? g.host : me, Date.now()) && skipBtn(g),
         (one || host) && [h('p', { class: 'soft small' }, 'You can stop the game here as a draw. Nobody wins, and the scores stay up.'), sureBtn('draw', 'End it now as a draw', one ? 'Tap again to end it' : 'Tap again to end it for everyone', () => act({ do: 'draw' }, { who: g.host }))],
         one ? [...F.active(g).length > 2 ? F.active(g).map((p) => sureBtn('out-' + p.id, `Take ${p.name} out`, `Tap again to take ${p.name} out`, () => act({ do: 'leave' }, { who: p.id }))) : [], sureBtn('end', 'Delete this game', 'Tap again to delete it', drop)]
           : [sureBtn('leave', 'Leave this game', 'Tap again to leave for good', () => act({ do: 'leave' })),

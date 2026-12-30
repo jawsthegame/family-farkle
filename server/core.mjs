@@ -54,7 +54,7 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
     if (g.turn.dice) return null; // already rolling
     const last = g.last, beat = F.toBeat(g), n = (x) => x.toLocaleString('en-US');
     const news = !last ? '' : last.k === 'farkle' ? `${name(last.p)} farkled${last.n ? ` and lost ${n(last.n)}` : ''}. ` : `${name(last.p)} banked ${n(last.n)}. `;
-    return { title: "It's your turn in Farkle", body: news + (beat > 0 ? `This is your last turn, and ${n(beat)} or more takes the lead.` : g.log.length ? `You have ${n(me.score)}.` : 'You go first.') };
+    return { title: "It's your turn in Farkle", body: news + (beat > 0 ? `This is your last turn, and ${n(beat)} or more takes the lead.` : g.log.length ? `You have ${n(me.score)}.` : 'You go first.') + (F.owed(g, me) ? ' You also get a catch-up turn.' : '') };
   }
   const keys = async () => { const had = db.kept('push'); if (had) return had; const made = await push.newKeys(); return db.kept('push') || db.keep('push', made); };
   // The same pass is used again for some hours, since Apple doesn't want a new one each time.
