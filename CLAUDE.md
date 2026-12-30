@@ -9,6 +9,7 @@ Dec 28, 2026, on three 1s and then another 1 from the next roll: "The three ones
 Also Dec 28, 2026: "Add a chat for shit talking.", "Also make a big deal and confetti animation when someone gets on the board", "Simple animated reactions would also be great" "That you can send to the other players". On the screen it says "Trash talk", since children play too.
 Dec 29, 2026: "Add a lobby to farkle so folks can join in the next game and they can observe", and "Also admin can end the game early with a draw". The admin is taken to be the person who made the game (`host`).
 Also Dec 29, 2026: "Make sure every can see each others moves", so the steps of each turn are kept in `reel` and played back on the other phones (`watchRolls` in `page/app.js`).
+And: "Add iOS notifications?" They go out when it's someone's turn and when a game starts, not for the trash talk (our choice).
 Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full house's 1,000 (always the best score), a player may hold dice and roll on without taking a die that scores, and a finished straight is 750 in all (not on top of a 1 or 5 already kept).
 
 - The game is known as the "Schratz edition" (the owner's words). The name is on the first screen, the tab, the link preview and the invite.
@@ -18,6 +19,7 @@ Our own guesses, not confirmed: three 1s and two 5s are 1,100 rather than a full
 - Never show or log a person's key (the `farkle` cookie). Others only see the id made from it.
 - Talking and reacting never change `rev`, or a message would spoil someone's roll. They count in `talk` instead. The chat's box is made once and stays on the page while the rest is redrawn, so the keyboard stays up on a phone.
 - Coming into or leaving the lobby of a running game (`waiting`) doesn't change `rev` either. It counts in `hall`. The lobby's name form also stays on the page while the rest is redrawn.
+- The Durable Object has one alarm. It serves both the daily cleaning and the notifications (`plan` in `server/worker.mjs`).
 - Player names and messages are other people's text: put them on the page as text, never as HTML.
 - Changes go in as a pull request with a review by a separate Claude that has not seen the work, in place of Copilot (the owner's words, Dec 27). Merging to `main` puts it online, and games already going have to keep working.
 - Writing style: plain words, no em dashes.

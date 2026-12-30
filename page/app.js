@@ -97,6 +97,7 @@
   function open(id) {
     if (id === 'phone') { show(phone.read()); return; }
     if (!online) return; // connect() calls this again
+    bell.reg?.getNotifications?.({ tag: 'farkle-' + id }).then((all) => all.forEach((n) => n.close()), () => {});
     stopWatch = online.watch(id, (g) => { if (ui.id === id) show(g); }, () => { say('Lost touch with this game. Close the page and open it again.', true); render(); });
     ui.late = false;
     setTimeout(() => { if (ui.id === id && !ui.game && !ui.missing) { ui.late = true; render(); } }, 10000);
@@ -234,6 +235,74 @@
     else return [h('section', null, out), hall.form];
     return h('section', null, out);
   }
+
+  // ---- notifications ---------------------------------------------------------
+  // Only on the game's own site. An iPhone allows them only for a site that was added to the Home Screen and opened from there.
+
+  const bell = { state: 'no', busy: false, bad: '', key: '', reg: null };
+  const homeApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const oldPhone = iPhone && /OS (\d+)_(\d+)/.exec(navigator.userAgent), tooOld = !!oldPhone && +oldPhone[1] * 100 + +oldPhone[2] < 1604;
+  const notSafari = iPhone && (/CriOS|FxiOS|EdgiOS|GSA|OPT\/|DuckDuckGo/.test(navigator.userAgent) || !/Safari\//.test(navigator.userAgent)); // another browser, or one inside an app
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  async function checkBell() {
+    const can = 'serviceWorker' in navigator && 'PushManager' in self && 'Notification' in self;
+    if (!can) bell.state = !iPhone ? 'no' : homeApp || tooOld ? 'old' : 'home';
+    else if (Notification.permission === 'denied') bell.state = 'blocked';
+    else {
+      try {
+        // Everything is made ready here, because the phone wants its question to come straight from the tap.
+        [bell.reg, bell.key] = await Promise.all([navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }), online.pushKey()]);
+        const sub = Notification.permission === 'granted' && await bell.reg.pushManager.getSubscription();
+        if (sub) await online.phone({ sub: sub.toJSON() }); // also when this phone has become someone else
+        bell.state = sub ? 'on' : 'off';
+      } catch { bell.state = 'no'; }
+    }
+    if (bell.state !== 'no') render();
+  }
+  async function ringOn() {
+    if (bell.busy) return;
+    const asked = Notification.requestPermission();
+    bell.busy = true; bell.bad = ''; render();
+    try {
+      const said = await asked;
+      if (said === 'denied') bell.state = 'blocked';
+      if (said === 'granted') {
+        const o = { userVisibleOnly: true, applicationServerKey: bytes(bell.key) }, make = () => bell.reg.pushManager.subscribe(o);
+        await navigator.serviceWorker.ready;
+        const sub = await make().catch(async (e) => { const old = await bell.reg.pushManager.getSubscription(); if (!old) throw e; await old.unsubscribe(); return make(); });
+        await online.phone({ sub: sub.toJSON() });
+        bell.state = 'on';
+      }
+    } catch { bell.bad = 'That did not work. Check your connection and try again.'; }
+    bell.busy = false; render();
+  }
+  async function ringOff() {
+    if (bell.busy) return;
+    bell.busy = true; bell.bad = ''; render();
+    try {
+      const sub = await bell.reg.pushManager.getSubscription();
+      if (sub) { await online.phone({ off: sub.endpoint }); await sub.unsubscribe(); }
+      bell.state = 'off';
+    } catch { bell.bad = 'That did not work. Check your connection and try again.'; }
+    bell.busy = false; render();
+  }
+  function bellBox(full = false) {
+    const s = bell.state, soft = (...t) => h('p', { class: 'soft small' }, ...t);
+    if (!site || s === 'no') return null;
+    const inside = s === 'on' ? (full ? [soft("This phone gets a notification when it's your turn."), h('button', { type: 'button', class: 'link', id: 'bell-off', style: 'justify-self:start', disabled: bell.busy, onclick: ringOff }, 'Turn them off')] : [soft("You'll get a notification on this phone when it's your turn.")])
+      : s === 'off' ? [btn('bell-on', bell.busy ? 'Turning on' : "Notify me when it's my turn", ringOn, 'alt full', bell.busy)]
+      : s === 'blocked' ? [soft('Notifications from Farkle are blocked on this phone. You can allow them in its settings.')]
+      : s === 'old' ? [soft('Notifications need iOS 16.4 or newer.')]
+      : [fold('bell', "Get notified when it's your turn", h('p', { class: 'small' }, 'An iPhone only allows this from the Home Screen, so it takes a moment, once:'), h('ol', { class: 'steps small' }, [notSafari && 'Copy your own link with the button below and open it in Safari. Safari then knows who you are.', 'In Safari, tap Share (it can be behind the ••• button), then Add to Home Screen.', 'Open Farkle from your Home Screen. Your games come along.', "Tap \"Notify me when it's my turn\" there, then Allow."].filter(Boolean).map((t) => h('li', null, t))), notSafari && copyBox('own', 'Copy my own link', location.origin + '/#me-' + myKey), notSafari && h('p', { class: 'soft small' }, 'Keep that link to yourself, since anyone with it can take your turns.'))];
+    return h('div', { id: 'bell', style: 'display:grid;gap:8px' }, inside, bell.bad && h('p', { class: 'msg bad' }, bell.bad));
+  }
+  // The Home Screen app starts from this person's own link, so this is read again whenever this phone becomes someone else.
+  function homeLink() {
+    document.getElementById('home-app')?.remove();
+    document.head.append(h('link', { id: 'home-app', rel: 'manifest', href: '/api/app?' + (iPhone ? 'own&' : '') + Date.now(), crossorigin: 'use-credentials' }));
+  }
+  if (site) navigator.serviceWorker?.addEventListener?.('message', (e) => { if (/^[a-z]{4,12}$/.test(e.data?.game)) location.hash = 'game-' + e.data.game; });
 
   // ---- trash talk ----------------------------------------------------------
   // These parts are made once and stay on the page, so typing isn't interrupted when someone else rolls.
@@ -506,7 +575,7 @@
     const yes = async () => {
       if (ui.busy) return;
       ui.busy = ui.ask.tried = true; say(''); render();
-      try { const d = await online.takeSeat(key); me = d.me; myKey = d.key; ui.games = null; ui.listed = ''; if (name) keep('name', name); done(); } catch (e) { ui.busy = false; fail(e); render(); }
+      try { const d = await online.takeSeat(key); me = d.me; myKey = d.key; homeLink(); if (bell.state === 'on') checkBell(); ui.games = null; ui.listed = ''; if (name) keep('name', name); done(); } catch (e) { ui.busy = false; fail(e); render(); }
     };
     return [header(false), h('h2', { style: 'font-size:32px' }, name ? `Are you ${name}?` : 'Is this your own link?'),
       h('p', null, `This link belongs to ${who}. It lets this phone play ${name ? name + "'s" : 'their'} ${games === 1 ? 'game' : 'games'} and take ${name ? name + "'s" : 'their'} turns.`),
@@ -537,6 +606,7 @@
       group('Watch', playing.filter(({ g }) => !inIt(g) && !waits(g)).slice(0, 5)),
       group('Finished', games.filter(({ g }) => g.status === 'over' && !(waits(g) && !g.next)).slice(0, 5)),
     );
+    if (games.length) out.push(bellBox(true));
     if (site && myKey && games.length) out.push(fold('move', 'Use another phone', h('p', null, 'This phone remembers who you are. To play the same games on another phone or browser, open your own link there. Keep it to yourself, since anyone with it can take your turns.'), copyBox('me', 'Copy my link', location.origin + '/#me-' + myKey)));
     return [!site && header(false), h('div', { class: 'home' },
       h('div', { class: 'hero' }, h('div', { svg: heroArt() }), h('h1', null, 'Farkle'), h('p', { class: 'edition' }, 'Schratz edition'), h('p', null, 'Roll, keep what scores, and stop before your luck does.')),
@@ -650,9 +720,10 @@
         t.dice && btn('bank', pts && !block ? `Bank ${num(total)}` : 'Bank', doBank, 'sun', ui.busy || !!jb.why || !!block),
         btn('roll', ui.shake ? 'Rolling' : !t.dice ? 'Roll the dice' : j.why ? 'Roll again' : left === 0 ? '…and rolling!' : `Roll ${left} ${left === 1 ? 'die' : 'dice'}`, doRoll, '', ui.busy || (!!t.dice && !!j.why))),
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
-      !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. This page doesn't send alerts, so a message can help.`),
+      !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
         skipOk && sureBtn('skip', `Skip ${cur.name}'s turn`, 'Tap again to skip', () => act({ do: 'skip' }))),
+      !my && !behind && (inIt || waits(g)) && bellBox(),
       !inIt && !waits(g) && h('p', { class: 'plain' }, 'You are watching this game.' + (site ? ' If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.' : '')),
       !inIt && lobbyBox(g),
       talkBox(g),
@@ -747,11 +818,17 @@
     const keepTrying = async (ask) => { for (let n = 0; ; n++) { try { return await ask(); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 1500)); } } };
     if (moved) history.replaceState(null, '', location.pathname + '#games');
     const d = await keepTrying(s.hello);
-    if (moved && moved[1] !== d.key) {
+    // An iPhone gives the app on the Home Screen its own cookies, so there it starts out as nobody. The first time, it becomes
+    // the person who put it there, and after that it stays who it is. Any other private link asks first, there too.
+    const own = moved && iPhone && homeApp ? moved[1].slice(0, 8) : '', had = own && recall('home');
+    if (own && moved[1] !== d.key && !had && !(await keepTrying(s.mine)).length) Object.assign(d, await keepTrying(() => s.takeSeat(moved[1])));
+    if (own && !had) keep('home', own);
+    if (moved && moved[1] !== d.key && !(own && own === had)) {
       const who = await keepTrying(() => s.look(moved[1])), mine = await keepTrying(s.mine);
       ui.ask = { key: moved[1], ...who, lose: mine.length };
     }
     me = d.me; myKey = d.key; online = s;
+    homeLink(); checkBell();
   }
   async function connectClaude() {
     const [db, user] = await Promise.all([self.claude?.use?.('db') ?? null, self.claude?.use?.('user') ?? null]);
