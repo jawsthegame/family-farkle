@@ -749,7 +749,7 @@
     return [scoreboard(g),
       need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last ${more ? `${more + 1} turns` : 'turn'} for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
       self?.hold && h('div', { class: 'notice hold', id: 'held' }, h('span', null, `You're on hold, with ${turns(saved(g, self))} saved. ${self.done ? 'Your score counts either way.' : "If the game ends first, you're out."}`), !ui.readOnly && btn('back-me', "I'm back", () => act({ do: 'back' }), 'full', ui.busy)),
-      !my && !film && self?.owed > 0 && !self.hold && h('p', { class: 'notice', id: 'owed' }, `You get ${self.owed > 1 ? `${self.owed} catch-up turns` : 'a catch-up turn'} right after your next one.`),
+      !my && !film && self?.owed > 0 && !self.hold && h('p', { class: 'notice', id: 'owed' }, `You get ${self.owed > 1 ? `${self.owed} catch-up turns` : 'a catch-up turn'} ${self.done ? 'at the end' : 'right after your next one'}.`),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
         h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
@@ -760,7 +760,7 @@
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
-        !film && (holdOk ? holdBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'hold-wait' }, F.holdEnds(g) ? `Nobody else has a turn left, so putting ${cur.name} on hold would end the game. That has to wait a full day. You can also end it as a draw below.`
+        !film && (holdOk ? holdBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'hold-wait' }, F.holdEnds(g) ? `Nobody else who is here has a turn left, so putting ${cur.name} on hold would end the game. That has to wait a full day. You can also end it as a draw below.`
           : `Everyone else is on hold, so ${cur.name} can't be.`))),
       holdBox(g),
       !my && !behind && (inIt || waits(g)) && bellBox(),
