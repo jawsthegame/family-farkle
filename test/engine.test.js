@@ -186,9 +186,9 @@ test('leaving: in the lobby, mid turn, as leader in the last round, and down to 
   g = jump(game(3), [9000, 100, 300]); g = big(g, 'a'); g = F.remove(g, 'c', 'c', 9); g = small(g, 'b'); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
 });
 
-test('skip only after a day; join rules; rematch', () => {
-  let g = game(2); assert.throws(() => F.skip(g, 'b', 1000), err('wait')); assert.throws(() => F.skip(F.roll(g, 'a', [], 1, dice('112346')), 'a', 9e9), err('wait'));
-  g = F.skip(g, 'b', F.OPEN_WAIT); assert.equal(F.current(g).id, 'b');
+test('others on hold only after a day; join rules; rematch', () => {
+  let g = game(2); assert.throws(() => F.hold(g, 'b', 1000), err('wait')); assert.throws(() => F.hold(F.roll(g, 'a', [], 1, dice('112346')), 'a', 9e9), err('wait'));
+  g = F.hold(g, 'b', F.OPEN_WAIT); assert.equal(F.current(g).id, 'b');
   assert.throws(() => F.join(g, 'a', 'Z', 1), err('joined'));
   let l = F.create({ id: 'a', name: '  Sam  ', now: 0 }); assert.equal(l.players[0].name, 'Sam');
   assert.throws(() => F.join(l, 'a', 'x', 0), err('joined')); assert.throws(() => F.start(l, 'a', 0), err('alone'));
@@ -255,7 +255,7 @@ test('three 1s and then a fourth from the next roll are 1,100', () => {
 test('the lobby of a game that is going: watch, talk, and be in the next one, without touching a roll', () => {
   let g = F.roll(game(2), 'a', [], 1, dice('112346')); const rev = g.rev, was = JSON.stringify(g), w = F.join(g, 'z', 'p1', 2); assert.equal(JSON.stringify(g), was);
   assert.equal(w.rev, rev); assert.equal(w.hall, 1); assert.equal(w.updated, g.updated); assert.deepEqual(F.waiting(w), [{ id: 'z', name: 'p1 2' }]); assert.equal(w.players.length, 2);
-  assert.throws(() => F.join(w, 'z', 'Z', 2), err('joined')); assert.throws(() => F.roll(w, 'z', [], 2), err('turn')); assert.throws(() => F.skip(w, 'z', 9e12), err('wait')); assert.throws(() => F.draw(w, 'z', 3), err('host'));
+  assert.throws(() => F.join(w, 'z', 'Z', 2), err('joined')); assert.throws(() => F.roll(w, 'z', [], 2), err('turn')); assert.throws(() => F.hold(w, 'z', 9e12), err('wait')); assert.throws(() => F.draw(w, 'z', 3), err('host'));
   assert.equal(F.apply(w, 'z', { do: 'say', text: 'Boo' }, 3).chat[0].name, 'p1 2'); assert.throws(() => F.apply(g, 'z', { do: 'say', text: 'Boo' }, 3), err('gone'));
   assert.throws(() => F.remove(w, 'z', 'b', 3), err('host')); let x = F.remove(w, 'z', 'a', 3); assert.equal(x.hall, 2); assert.equal(x.rev, rev); assert.deepEqual(F.waiting(x), []); assert.equal(F.waiting(F.remove(w, 'z', 'z', 3)).length, 0);
   // Someone who left can wait for the next one. It ends with one player and a lobby, and that is enough for a next game.
@@ -279,30 +279,52 @@ test('each roll and bank is kept for the others to watch, the latest 40', () => 
   for (let i = 0; i < 50; i++) g = F.roll(g, F.current(g).id, [], 1, dice('223446')); assert.equal(g.reel.length, 40); assert.equal(g.reel.at(-1).r, g.rev); g = F.rematch(F.draw(g, 'a', 2), 'a', 3); assert.equal(g.reel, undefined);
 });
 
-test('the host skips someone, who gets a catch-up turn right after their next one', () => {
-  const five = (n) => game(n, { dice: 5, open: 750 }), at = (g) => [F.current(g).id, !!g.turn.extra], P = (g, id) => g.players[F.seat(g, id)], miss = (g) => F.roll(g, F.current(g).id, [], 5, dice('22346'));
-  let g = miss(five(3)); assert.deepEqual(at(g), ['b', false]); assert.throws(() => F.skip(g, 'c', 5), err('wait')); assert.throws(() => F.skip(g, 'x', 9e12), err('wait'));
-  g = F.roll(g, 'b', [], 6, dice('11134')); g = F.roll(g, 'b', [0, 1, 2], 6, dice('52')); const old = JSON.stringify(g); g = F.skip(g, 'a', 7);
-  assert.notEqual(JSON.stringify(g), old); assert.deepEqual(at(g), ['c', false]); assert.equal(P(g, 'b').score, 0); assert.equal(F.owed(g, P(g, 'b')), 1); assert.equal(g.log.at(-1).k, 'skip');
-  g = miss(miss(g)); assert.deepEqual(at(g), ['b', false]); g = miss(g); assert.deepEqual(at(g), ['b', true]); assert.equal(F.owed(g, P(g, 'b')), 0); assert.equal(g.turn.dice, null);
-  // skipped on the catch-up turn, and on the turn after: both come back, and everyone ends with the same number of turns
-  g = F.skip(g, 'a', 8); assert.deepEqual(at(g), ['c', false]); g = F.skip(miss(miss(g)), 'a', 9); assert.equal(F.owed(g, P(g, 'b')), 2); g = miss(miss(g)); const run = []; for (let i = 0; i < 4; i++) { run.push(at(g).join()); g = miss(g); } assert.deepEqual(run, ['b,false', 'b,true', 'b,true', 'c,false']);
-  // the host may put off their own turn, but not after a roll. Leaving gives the turns up. The next game starts clean.
-  g = F.skip(g, 'a', 10); assert.deepEqual(at(g), ['b', false]); assert.equal(F.owed(g, P(g, 'a')), 1); g = F.remove(miss(miss(g)), 'a', 'a', 11); assert.equal(g.host, 'b'); assert.deepEqual(at(g), ['b', false]); assert.equal(F.owed(g, P(g, 'a')), 0);
-  g = F.skip(miss(g), 'b', 12); g = F.rematch(F.draw(g, 'b', 13), 'b', 14); assert.ok(g.players.every((p) => !p.owed));
+const held = (() => { const five = (n) => game(n, { dice: 5, open: 750 }), at = (g) => [g.turn && F.current(g).id, !!g.turn?.extra].join(), P = (g, id) => g.players[F.seat(g, id)], miss = (g) => F.roll(g, F.current(g).id, [], 5, dice('22346')), win = (g) => F.bank(F.roll(g, F.current(g).id, [], 5, dice('11111')), F.current(g).id, [0, 1, 2, 3, 4], 5); return { five, at, P, miss, win }; })();
+
+test('on hold: play goes on, each missed turn is saved, and they all come when the player is back', () => {
+  const { five, at, P, miss } = held; let g = miss(five(3)); assert.equal(at(g), 'b,false'); assert.throws(() => F.hold(g, 'c', 5), err('wait')); assert.throws(() => F.hold(g, 'x', 9e12), err('wait')); assert.throws(() => F.hold(g, 'a', 5, 'c'), err('stale'));
+  g = F.roll(g, 'b', [], 6, dice('11134')); g = F.roll(g, 'b', [0, 1, 2], 6, dice('52')); g = F.hold(g, 'a', 7, 'b'); assert.equal(at(g), 'c,false'); assert.equal(P(g, 'b').score, 0); assert.equal(P(g, 'b').owed, 1); assert.equal(P(g, 'b').hold, true); assert.equal(g.log.at(-1).k, 'hold');
+  for (let i = 0; i < 3; i++) { assert.equal(at(g), 'c,false'); g = miss(g); assert.equal(at(g), 'a,false'); g = miss(g); } assert.equal(P(g, 'b').owed, 4);
+  // coming back never spoils the roll of whoever is playing, and only that player or the host can do it
+  assert.throws(() => F.back(g, 'b', 'c'), err('host')); assert.throws(() => F.back(g, 'x', 'a'), err('gone')); g = F.roll(g, 'c', [], 8, dice('11346')); const b = F.back(g, 'b', 'b'); assert.equal(b.rev, g.rev); assert.equal(b.hall, (g.hall || 0) + 1); assert.deepEqual(b.turn, g.turn); assert.equal(F.back(b, 'b', 'a'), b); assert.equal(F.back(g, 'b', 'a').players[1].hold, false);
+  g = miss(F.roll(b, 'c', [0, 1], 8, dice('346'))); const run = []; for (let i = 0; i < 6; i++) { run.push(at(g)); g = miss(g); } assert.deepEqual(run, ['b,false', 'b,true', 'b,true', 'b,true', 'b,true', 'c,false']); assert.equal(P(g, 'b').owed, 0);
+  // on hold again during a saved turn: that one is saved again
+  g = miss(g); assert.equal(at(g), 'b,false'); g = miss(miss(miss(F.back(F.hold(g, 'a', 9), 'b', 'b')))); assert.equal(at(g), 'b,true'); assert.equal(P(g, 'b').owed, 0); g = F.hold(g, 'a', 9); assert.equal(P(g, 'b').owed, 1); assert.equal(P(g, 'b').hold, true); assert.equal(at(g), 'c,false');
 });
 
-test('skipping in the last round: to the end of the line once, and it always ends', () => {
-  const five = (n) => game(n, { dice: 5, open: 750 }), at = (g) => [F.current(g).id, !!g.turn?.extra], miss = (g) => F.roll(g, F.current(g).id, [], 5, dice('22346')), win = (g) => F.bank(F.roll(g, F.current(g).id, [], 5, dice('11111')), F.current(g).id, [0, 1, 2, 3, 4], 5);
-  const day = F.OPEN_WAIT + 9;
-  let g = win(five(3)); assert.deepEqual(at(g), ['b', false]); assert.equal(F.skipLoses(g), false); assert.throws(() => F.skip(g, 'a', 6, 'c'), err('stale')); g = F.skip(g, 'a', 6, 'b'); assert.deepEqual(at(g), ['c', false]); assert.equal(F.owed(g, g.players[1]), 1);
-  g = F.skip(g, 'a', 6); assert.deepEqual(at(g), ['b', false]); assert.equal(F.owed(g, g.players[1]), 0); assert.equal(F.skipLoses(g), true); assert.throws(() => F.skip(g, 'a', 6), err('wait')); g = F.skip(g, 'a', day); assert.deepEqual(at(g), ['c', false]); assert.equal(F.skipLoses(g), true); g = F.skip(g, 'a', 2 * day); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
-  // the host can't win by skipping the last one to play
-  g = win(five(2)); assert.throws(() => F.skip(g, 'a', 6), err('wait')); g = F.skip(g, 'a', day); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
+test('on hold: who can be, when nobody else is left, and a page from before', () => {
+  const { five, at, P, miss } = held; let g = five(3);
+  g = F.hold(g, 'a', 1); assert.equal(at(g), 'b,false'); g = F.hold(g, 'a', 1); assert.equal(at(g), 'c,false'); assert.throws(() => F.hold(g, 'a', 9e12), err('wait')); // nobody would be left to play
+  let h = F.remove(g, 'c', 'c', 2); assert.equal(at(h), 'a,false'); assert.ok(h.players.every((p) => !p.hold)); // everyone who was left is back
+  g = miss(miss(g)); assert.equal(at(g), 'c,false'); assert.equal(P(g, 'a').owed, 3); g = miss(F.back(g, 'a', 'a')); assert.equal(at(g), 'a,false'); assert.throws(() => F.hold(F.roll(g, 'a', [], 5, dice('11346')), 'a', 5), err('wait')); // not after a roll
+  h = F.remove(F.remove(g, 'a', 'a', 3), 'c', 'c', 3); assert.equal(h.status, 'over'); assert.equal(h.winner, 'b'); // the last one in the game wins it, also from hold
+  h = F.remove(g, 'b', 'a', 3); assert.equal(h.status, 'playing'); assert.throws(() => F.back(h, 'b', 'a'), err('gone'));
+  h = F.apply(miss(five(2)), 'a', { do: 'skip', whom: 'b' }, 4); assert.equal(P(h, 'b').hold, true); assert.equal(at(h), 'a,false'); assert.equal(F.apply(h, 'b', { do: 'back' }, 5).players[1].hold, false); assert.equal(F.anyRev({ do: 'back' }), true);
+  h = F.rematch(F.draw(h, 'a', 6), 'a', 7); assert.ok(h.players.every((p) => !p.hold && !p.owed));
+  // a game from the days of the skip: a turn that was owed still comes, and so does one that had been moved to the end
+  h = miss(five(3)); h.players[1].owed = 1; h = miss(h); assert.equal(at(h), 'b,true');
+});
+
+test('on hold in the last round: out if the game ends first, and the host can not end it that way', () => {
+  const { five, at, P, miss, win } = held, day = F.OPEN_WAIT + 9;
+  // back in time: the last turn and the saved ones
+  let g = F.hold(miss(five(3)), 'a', 6); g = win(miss(g)); assert.equal(at(g), 'c,false'); let h = miss(F.back(g, 'b', 'b')); assert.equal(at(h), 'b,false'); h = miss(h); assert.equal(at(h), 'b,true'); h = win(h); assert.equal(h.status, 'over'); assert.equal(h.winner, 'a');
+  // not back: out, even with the best score
+  h = miss(jump(g, [10000, 12000, 0])); assert.equal(h.status, 'over'); assert.equal(h.winner, 'a'); assert.equal(h.players[1].hold, true);
+  // put on hold in the last round, and back before it ends
+  g = win(five(3)); assert.equal(at(g), 'b,false'); g = F.hold(g, 'a', 6); assert.equal(at(g), 'c,false'); assert.equal(P(g, 'b').owed || 0, 0); h = miss(F.back(g, 'b', 'a')); assert.equal(at(h), 'b,false'); assert.equal(miss(h).status, 'over'); assert.equal(miss(g).status, 'over');
+  // the host can't win by putting the last one on hold, unless the turn has waited a day
+  assert.equal(F.holdEnds(g), true); assert.throws(() => F.hold(g, 'a', 7), err('wait')); h = F.hold(g, 'a', day); assert.equal(h.status, 'over'); assert.equal(h.winner, 'a'); g = win(five(2)); assert.throws(() => F.hold(g, 'a', 6), err('wait')); assert.equal(F.hold(g, 'a', day).winner, 'a');
+  // after the last turn, saved turns can be skipped but the score stays
+  g = F.back(F.hold(miss(five(3)), 'a', 6), 'b', 'b'); g = win(miss(miss(g))); assert.equal(g.final.by, 'b'); assert.equal(at(g), 'b,true'); assert.equal(F.holdKeeps(g), true); g = F.hold(g, 'a', 7); assert.equal(at(g), 'c,false'); assert.ok(!P(g, 'b').hold); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
+  // whoever set the score leaves while the others are on hold: they are back
+  g = win(F.hold(F.hold(miss(five(4)), 'a', 6), 'a', 6)); assert.equal(at(g), 'a,false'); g = F.remove(F.remove(g, 'd', 'a', 7), 'a', 'a', 7); assert.equal(at(g), 'b,false'); assert.ok(g.players.every((p) => !p.hold)); g = miss(miss(g)); assert.equal(at(g), 'c,false'); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
   // a tie goes to whoever got there first, also when the line changed. An older game goes by the order of the turns.
-  for (const old of [false, true]) { g = F.skip(jump(win(five(3)), [10000, 1000, 1000]), 'a', 6); if (old) delete g.players[0].got; g = win(win(g)); assert.deepEqual(g.players.map((p) => p.score), [10000, 11000, 11000]); assert.equal(g.winner, old ? 'b' : 'c'); }
-  // a turn owed from before still counts, for the others and for whoever set the score to beat
-  g = F.skip(miss(five(3)), 'a', 6); g = win(miss(g)); assert.deepEqual(at(g), ['b', false]); g = miss(g); assert.deepEqual(at(g), ['b', true]); g = win(g); assert.deepEqual(at(g), ['c', false]); g = miss(g); assert.equal(g.status, 'over'); assert.equal(g.winner, 'a');
-  g = F.skip(miss(five(3)), 'a', 6); g = win(miss(miss(g))); assert.equal(g.final.by, 'b'); assert.deepEqual(at(g), ['b', true]); g = win(g); assert.equal(g.players[1].score, 20000); assert.deepEqual(at(g), ['c', false]); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
-  g = F.skip(miss(five(3)), 'a', 6); g = F.skip(win(miss(miss(g))), 'a', 7); assert.deepEqual(at(g), ['c', false]); g = miss(miss(g)); assert.deepEqual(at(g), ['b', false]); g = miss(g); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
+  for (const old of [false, true]) { g = F.hold(jump(win(five(3)), [10000, 1000, 1000]), 'a', 6); if (old) delete g.players[0].got; g = F.roll(g, 'c', [], 5, dice('11111')); g = win(F.bank(F.back(g, 'b', 'b'), 'c', [0, 1, 2, 3, 4], 5)); assert.deepEqual(g.players.map((p) => p.score), [10000, 11000, 11000]); assert.equal(g.winner, old ? 'b' : 'c'); }
+});
+
+test('greedy guts: a farkle that loses more than 450', () => {
+  const { five, P } = held; let g = F.roll(five(2), 'a', [], 1, dice('11555')); g = F.roll(g, 'a', [0, 1], 1, dice('234')); assert.equal(g.last?.n, 200); assert.equal(F.greedy(g), false);
+  for (const [first, pick, n, yes] of [['44466', [0, 1, 2], 400, false], ['55566', [0, 1, 2], 500, true]]) { g = F.roll(F.roll(five(2), 'a', [], 1, dice(first)), 'a', pick, 1, dice('23')); assert.equal(g.last.n, n); assert.equal(F.greedy(g), yes); }
+  g = F.roll(five(2), 'a', [], 1, dice('44415')); g = F.roll(g, 'a', [0, 1, 2, 4], 1, dice('3')); assert.equal(g.last.n, 450); assert.equal(F.greedy(g), false); assert.equal(P(g, 'a').farkles, 1);
 });

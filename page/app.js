@@ -122,6 +122,7 @@
     if (g && watchRolls(g)) return;
     if (ui.called && moveOn()) return;
     if (g) checkBoard(g);
+    if (was?.turn?.dice) checkGreedy(g); // the others' come with their rolls, above
     if (g?.last && !(ui.id !== 'phone' && ui.drawn === 0)) announce(g);
     render();
   }
@@ -167,7 +168,7 @@
     render();
     if (f.part === 'end') {
       if (s.k !== 'bank') tumble([...s.m].map((c, i) => (c === '.' ? i : -1)).filter((i) => i >= 0), s.k === 'farkle');
-      if (s.k !== 'roll') { announce(f.shown); yay = checkBoard(f.shown); }
+      if (s.k !== 'roll') { announce(f.shown); yay = checkBoard(f.shown) || checkGreedy(f.shown); }
     }
     filmTimer = setTimeout(nextFrame, yay ? 4600 : pace * (f.part === 'pick' ? 800 : s.k === 'roll' ? (more ? 1300 : 900) : s.k === 'bank' ? 1600 : more ? 3000 : 1000));
   }
@@ -175,7 +176,7 @@
     clearTimeout(filmTimer);
     const s = ui.film.steps.at(-1);
     ui.film = null;
-    if (ui.sure === 'skip') ui.sure = '';
+    if (ui.sure === 'hold') ui.sure = '';
     saw(ui.game.rev);
     if (ui.game.last && s?.k !== 'farkle') announce(ui.game);
     checkBoard(ui.game);
@@ -385,6 +386,17 @@
     if (fresh.length) party(fresh);
     return fresh.length > 0;
   }
+  // Farkling away a lot gets this, on every phone.
+  function checkGreedy(g) {
+    if (!g || !F.greedy(g)) return false;
+    const p = g.players[g.last.p], you = ui.id !== 'phone' && p.id === me;
+    endParty();
+    stage.append(h('div', { class: 'guts' }, h('div', { class: 'guts-art', svg: gutsArt() }), h('p', { class: 'guts-big' }, 'Greedy guts!'), h('p', { class: 'guts-who' }, `${you ? 'You' : p.name} just lost ${num(g.last.n)}`)));
+    stage.hidden = false;
+    setTimeout(() => { live.textContent += ' Greedy guts!'; }, 50);
+    partyTimer = setTimeout(endParty, 4600);
+    return true;
+  }
   const stage = document.getElementById('party');
   let partyTimer = 0, partyRun = 0;
   function endParty() { clearTimeout(partyTimer); cancelAnimationFrame(partyRun); stage.hidden = true; stage.replaceChildren(); }
@@ -529,8 +541,28 @@
     r ? (r.open ? `To get on the board you need ${num(r.open)} in one turn. After that you can bank any amount.` : 'You can bank any amount from your first turn.')
       : `To get on the board you need ${F.OPEN} in one turn, unless you turn that off when you start.`,
     `When someone banks ${r ? num(r.target) : 'the winning score'} or more, everyone else gets one last turn. The highest score wins, and a tie goes to whoever got there first.`,
-    'Whoever made the game can skip someone who is away. They get a catch-up turn right after their next one, or in the last round, one turn at the end.',
+    'Whoever made the game can put someone who is away on hold. The game goes on, and every turn they miss is saved for when they are back. If the game ends first, they are out.',
   ].map((t) => h('li', null, t)));
+
+  // A belly with a mouth, far too full of dice.
+  function gutsArt() {
+    const W = ['#fff', '#e3eeee', '#c2d3d5'], Y = ['#ffd84a', '#f2c330', '#d3a31c'];
+    return `<svg viewBox="0 0 400 300" aria-hidden="true">
+      <ellipse cx="200" cy="284" rx="150" ry="14" fill="#000" opacity=".25"/>
+      <path d="M120 262c-6 12-26 14-34 12M280 262c6 12 26 14 34 12" stroke="#8f2713" stroke-width="16" stroke-linecap="round" fill="none"/>
+      <path d="M52 170C22 168 14 140 24 122M348 170C378 168 386 140 376 122" stroke="#c8432a" stroke-width="18" stroke-linecap="round" fill="none"/>
+      <path d="M200 30C290 30 352 92 352 168C352 238 288 276 200 276C112 276 48 238 48 168C48 92 110 30 200 30Z" fill="#ff6a4d"/>
+      <path d="M96 196C100 246 150 264 200 264C250 264 300 246 304 196C280 220 244 228 200 228C156 228 120 220 96 196Z" fill="#ff8a70"/>
+      <path d="M92 128C120 112 280 112 308 128C316 196 262 232 200 232C138 232 84 196 92 128Z" fill="#5c1a0e"/>
+      <path d="M128 212C146 196 180 192 200 200C222 192 254 196 272 212C250 226 226 232 200 232C174 232 150 226 128 212Z" fill="#ff9fc2"/>
+      ${cube(150, 176, 0.36, -18, 3, 6, 2, W)}${cube(206, 160, 0.4, 10, 5, 1, 4, Y)}${cube(258, 180, 0.34, 24, 2, 4, 6, W)}
+      <path d="M104 124l14 26 16-29zM268 121l16 29 14-26z" fill="#fff"/>
+      <circle cx="150" cy="78" r="25" fill="#fff"/><circle cx="250" cy="78" r="25" fill="#fff"/><circle cx="157" cy="86" r="11" fill="#12282b"/><circle cx="243" cy="86" r="11" fill="#12282b"/>
+      <path d="M120 54L176 66M280 54L224 66" stroke="#8f2713" stroke-width="9" stroke-linecap="round"/>
+      <path d="M200 246q7 8 0 14q-7-6 0-14Z" fill="#8f2713"/>
+      ${cube(60, 66, 0.3, -24, 1, 2, 3, W)}${cube(344, 58, 0.3, 20, 6, 5, 4, Y)}
+    </svg>`;
+  }
 
   // The picture on the first screen: a cup throwing dice, drawn as cubes with three lit faces.
   function cube(x, y, s, turn, a, b, c, tone) {
@@ -563,6 +595,7 @@
     else if (g.status === 'over') { const w = g.players.find((p) => p.id === g.winner); sub = `${w ? w.name + ' won' : g.draw ? 'A draw' : 'Nobody won'}, ${ago(g.updated)}`; side = w ? num(w.score) : ''; }
     else if (cur.id === me) { sub = `Your turn, since ${ago(g.turn.at)}`; side = 'Play'; cls = 'now'; }
     else { sub = `${cur.name}'s turn, since ${ago(g.turn.at)}`; side = my && !my.left ? num(my.score) : 'Watch'; }
+    if (g.status === 'playing' && my?.hold) sub += ". You're on hold";
     if (inHall && !g.next) sub += F.nextUp(g).some((p) => p.id === me) ? ". You're in the next game" : ". You're in the lobby";
     const unread = F.member(g, me) ? (g.talk || 0) - (perGame('read')[id] || 0) : 0;
     if (unread > 0) sub += `. ${unread} new in the trash talk`;
@@ -667,7 +700,7 @@
   function scoreboard(g) {
     const cur = F.current(g);
     return h('ul', { class: 'scores' + (g.players.length > 3 ? ' many' : ''), 'aria-label': 'Scores' }, g.players.map((p) => {
-      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : F.owed(g, p) ? 'Skipped' : p.id === me && ui.id !== 'phone' ? 'You' : '';
+      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : p.hold ? (g.status === 'playing' ? 'On hold' : g.draw ? '' : 'Out') : p.owed && g.status === 'playing' ? `+${turns(p.owed)}` : p.id === me && ui.id !== 'phone' ? 'You' : '';
       return h('li', { class: (cur && cur.id === p.id) || p.id === g.winner ? 'now' : p.left ? 'left' : '', 'aria-current': cur && cur.id === p.id ? 'true' : null },
         h('span', { class: 'bar', style: `width:${Math.min(100, (100 * p.score) / g.rules.target)}%` }), h('span', { class: 'who' }, p.name), tag && h('span', { class: 'tag' }, tag), h('span', { class: 'pts' }, num(p.score)));
     }));
@@ -697,10 +730,10 @@
     const picked = (list) => (list || []).map((i) => t.dice[i]).sort(), news = t.dice ? ui.sel.filter((i) => !F.isHeld(t, i)) : [], holding = picked(j.hold);
     const free = Array.from({ length: size }, (_, i) => i).filter((i) => !t.kept[i]), left = free.length - ui.sel.length, one = ui.id === 'phone';
     const block = t.dice && pts ? F.bankBlock(g, total) : '', need = F.toBeat(g);
-    const lastLog = g.log.at(-1), skipped = !t.dice && lastLog?.k === 'skip' ? g.players[lastLog.p] : null, self = !one && g.players.find((p) => p.id === me), mineOwed = self ? F.owed(g, self) : 0;
+    const lastLog = g.log.at(-1), gone = !t.dice && ['hold', 'skip'].includes(lastLog?.k) ? g.players[lastLog.p] : null, onHold = lastLog?.k === 'hold', self = !one && F.active(g).find((p) => p.id === me);
     let msg = ui.msg;
     if (!msg && my && !ui.busy) {
-      if (!t.dice) msg = (one ? cur.name + ', ' : '') + (t.extra ? "this is your catch-up turn." : skipped && skipped.id !== cur.id ? `${skipped.name} was skipped, so it's your turn.` : "it's your turn.") + (F.owed(g, cur) ? ` ${F.owed(g, cur) > 1 ? `${F.owed(g, cur)} catch-up turns come` : 'A catch-up turn comes'} right after it.` : ''), msg = msg[0].toUpperCase() + msg.slice(1);
+      if (!t.dice) msg = (one ? cur.name + ', ' : '') + (t.extra ? "this is your catch-up turn." : gone && gone.id !== cur.id ? `${gone.name} ${onHold ? 'is on hold' : 'was skipped'}, so it's your turn.` : "it's your turn.") + (cur.owed ? ` ${cur.owed > 1 ? `${cur.owed} catch-up turns come` : 'A catch-up turn comes'} right after it.` : ''), msg = msg[0].toUpperCase() + msg.slice(1);
       else if (!ui.sel.length) msg = 'Tap the dice you want to keep.';
       else if (j.why) msg = pts && !block ? `${j.why.slice(0, -1)}, or bank.` : j.why + (block ? ' ' + block : '');
       else if (!news.length) msg = 'Tap any new dice you want to keep, or roll on.';
@@ -710,12 +743,13 @@
     }
     const film = ui.film, step = film?.steps[0], behind = film && (film.steps.length > 1 || mine(ui.game) || ui.game.status !== 'playing');
     if (film && !ui.msg) msg = film.part === 'pick' ? (step.k === 'bank' ? `${cur.name} is banking.` : step.hot ? `${cur.name} scored with all of them…` : `${cur.name} is rolling again.`) : step.k === 'roll' ? `${cur.name} rolled.` : '';
-    if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `${skipped ? `${skipped.id === me ? 'You were' : skipped.name + ' was'} skipped. ` : ''}Waiting for ${cur.name}${t.extra ? "'s catch-up turn" : ''}.`;
+    if (!msg && !my && !film) msg = t.dice ? `${cur.name} is rolling.` : `${gone && gone.id !== me ? `${gone.name} ${onHold ? 'is on hold' : 'was skipped'}. ` : ''}Waiting for ${cur.name}${t.extra ? "'s catch-up turn" : ''}.`;
     const best = my && t.dice ? F.bestChoice(t) : null;
-    const skipOk = !one && !ui.readOnly && F.canSkip(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me), host = g.host === me, more = F.owed(g, cur);
+    const holdOk = !one && !ui.readOnly && F.canHold(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me), host = g.host === me, more = cur.owed || 0;
     return [scoreboard(g),
       need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last ${more ? `${more + 1} turns` : 'turn'} for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
-      !my && !film && mineOwed > 0 && h('p', { class: 'notice', id: 'owed' }, !self.owed ? 'You were skipped, so your last turn comes at the end.' : mineOwed > self.owed ? `You were skipped, so your last ${mineOwed} turns come at the end.` : mineOwed > 1 ? `You were skipped, so you get ${mineOwed} catch-up turns right after your next one.` : 'You were skipped, so you get a catch-up turn right after your next one.'),
+      self?.hold && h('div', { class: 'notice hold', id: 'held' }, h('span', null, `You're on hold, with ${turns(saved(g, self))} saved. If the game ends first, you're out.`), !ui.readOnly && btn('back-me', "I'm back", () => act({ do: 'back' }), 'full', ui.busy)),
+      !my && !film && self?.owed > 0 && !self.hold && h('p', { class: 'notice', id: 'owed' }, `You get ${self.owed > 1 ? `${self.owed} catch-up turns` : 'a catch-up turn'} right after your next one.`),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
         h('div', null, j.straight ? `Straight: ${num(F.SCORES.straight)} for all of them` : pts ? `${F.describe(picked(j.score || jb.score), size)}: +${num(pts)}` : my && best && !ui.busy ? h('button', { type: 'button', class: 'link', id: 'best', onclick: () => { const more = [...best.pick, ...ui.sel.filter((i) => F.isHeld(t, i) && !best.pick.includes(i))]; ui.sel = F.judge(t, more).why ? best.pick : more; say(''); render(); } }, best.straight ? 'Pick the straight' : `Pick the best ${num(best.pts)}`) : '')),
@@ -726,7 +760,9 @@
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
-        !film && (skipOk ? skipBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'skip-wait' }, `${cur.name} would get no other turn, so you can only skip this one after it has waited a full day. You can also end the game as a draw below.`))),
+        !film && (holdOk ? holdBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'hold-wait' }, F.holdEnds(g) ? `Putting ${cur.name} on hold would end the game, so it has to wait a full day. You can also end it as a draw below.`
+          : `Everyone else is on hold, so ${cur.name} can't be.`))),
+      holdBox(g),
       !my && !behind && (inIt || waits(g)) && bellBox(),
       !inIt && !waits(g) && h('p', { class: 'plain' }, 'You are watching this game.' + (site ? ' If you joined it in another browser or app, open it there, or use "Use another phone" there to bring your place here.' : '')),
       !inIt && lobbyBox(g),
@@ -735,22 +771,31 @@
       extras(film ? { ...g, status: ui.game.status } : g, inIt)];
   }
 
-  // What the player gets back is on the button, so nobody skips someone without knowing it.
-  function skipBtn(g) {
-    const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts;
-    return sureBtn('skip', you ? 'Skip my turn for now' : `Skip ${cur.name}'s turn`, F.skipLoses(g) ? `Tap again. It's the last round, so ${you ? 'you get' : `${cur.name} gets`} no other turn`
-      : `Tap again. ${you ? 'You get' : `${cur.name} gets`} a ${g.final ? 'turn at the end' : 'catch-up turn'}${pts ? `, but loses these ${num(pts)}` : ''}`, () => act({ do: 'skip', whom: cur.id }, { who: ui.id === 'phone' ? g.host : me }));
+  const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
+  const saved = (g, p) => (p.owed || 0) + (g.final ? 1 : 0); // what someone on hold gets when they come back. In the last round their own last turn waits too.
+  // Everyone can see who is on hold. The host can bring them back, for someone who says so in the chat or on the phone.
+  function holdBox(g) {
+    const one = ui.id === 'phone', away = F.active(g).filter((p) => p.hold && (one || p.id !== me));
+    return away.length > 0 && h('div', { class: 'plain', id: 'away' }, away.map((p) => [h('span', null, `${p.name} is on hold, with ${turns(saved(g, p))} saved.`),
+      (one || g.host === me) && !ui.readOnly && btn('back-' + p.id, `${p.name} is back`, () => act({ do: 'back', who: p.id }, { who: one ? g.host : me }), 'alt full', ui.busy)]));
+  }
+  // What happens to the player is on the button, so nobody does it without knowing.
+  function holdBtn(g) {
+    const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts, who = you ? 'you' : cur.name, lost = pts ? `, but not these ${num(pts)}` : '';
+    const [label, sure] = F.holdKeeps(g) ? [you ? 'Skip my other turns' : `Skip ${who}'s other turns`, `Tap again. ${you ? 'You keep' : `${who} keeps`} ${num(cur.score)}${lost}`]
+      : [`Put ${you ? 'me' : who} on hold`, F.holdEnds(g) ? `Tap again. The game ends, and ${who} ${you ? 'are' : 'is'} out` : `Tap again. ${you ? 'Your' : `${who}'s`} turns are saved${lost}`];
+    return sureBtn('hold', label, sure, () => act({ do: 'hold', whom: cur.id }, { who: ui.id === 'phone' ? g.host : me }));
   }
 
   function extras(g, inIt) {
     const one = ui.id === 'phone', host = g.host === me, others = F.active(g).filter((p) => p.id !== me);
-    const words = { bank: 'banked', farkle: 'farkled', left: 'left', removed: 'was removed', skip: 'was skipped', draw: 'called it a draw', final: 'set the score to beat' };
+    const words = { bank: 'banked', farkle: 'farkled', left: 'left', removed: 'was removed', skip: 'was skipped', hold: 'went on hold', back: 'is back', draw: 'called it a draw', final: 'set the score to beat' };
     return h('div', null,
       g.log.length > 0 && fold('log', 'Turn by turn', h('ul', { class: 'log' }, [...g.log].reverse().map((e) => h('li', null, h('span', null, `${g.players[e.p].name} ${words[e.k] || ''}`), h('b', null, e.k === 'bank' ? '+' + num(e.n) : e.k === 'farkle' && e.n ? 'lost ' + num(e.n) : ''))))),
       fold('scores', 'What scores', combos()),
       fold('rules', 'Rules', rules(g.rules)),
-      inIt && g.status === 'playing' && fold('more', one ? 'Skip, end or leave' : host ? 'Skip, end, leave or remove' : 'Leave',
-        !ui.film && (one || (host && F.current(g).id === me)) && F.canSkip(g, one ? g.host : me, Date.now()) && skipBtn(g),
+      inIt && g.status === 'playing' && fold('more', one ? 'Hold, end or leave' : host ? 'Hold, end, leave or remove' : 'Leave',
+        !ui.film && (one || (host && F.current(g).id === me)) && F.canHold(g, one ? g.host : me, Date.now()) && holdBtn(g),
         (one || host) && [h('p', { class: 'soft small' }, 'You can stop the game here as a draw. Nobody wins, and the scores stay up.'), sureBtn('draw', 'End it now as a draw', one ? 'Tap again to end it' : 'Tap again to end it for everyone', () => act({ do: 'draw' }, { who: g.host }))],
         one ? [...F.active(g).length > 2 ? F.active(g).map((p) => sureBtn('out-' + p.id, `Take ${p.name} out`, `Tap again to take ${p.name} out`, () => act({ do: 'leave' }, { who: p.id }))) : [], sureBtn('end', 'Delete this game', 'Tap again to delete it', drop)]
           : [sureBtn('leave', 'Leave this game', 'Tap again to leave for good', () => act({ do: 'leave' })),

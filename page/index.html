@@ -147,6 +147,15 @@ section{display:grid;gap:10px}
 @keyframes lights{0%,100%{opacity:0}5%,88%{opacity:1}}
 @keyframes yay{0%{transform:scale(.1) rotate(-40deg)}9%{transform:scale(1.18) rotate(5deg)}14%{transform:scale(.95) rotate(-7deg)}19%,40%{transform:rotate(-4deg)}46%{transform:scale(1.07) rotate(1deg)}52%,86%{transform:rotate(-4deg)}100%{transform:translateY(-60vh) rotate(8deg)}}
 
+/* losing a lot to a farkle */
+.guts{position:relative;text-align:center;width:min(94vw,620px);animation:guts 4.6s both}
+.guts-art svg{display:block;width:min(74vw,400px,58vh);margin:0 auto;animation:gulp .55s 5 .5s}
+.guts-big{font:400 clamp(44px,15.5vw,104px)/.95 var(--show);text-transform:uppercase;color:var(--sun);text-shadow:0 5px 0 #a92d13,0 10px 24px rgba(0,0,0,.6)}
+.guts-who{display:inline-block;margin-top:16px;background:#fff;color:var(--die-ink);border-radius:99px;padding:8px 18px;font-weight:800;font-size:18px;max-width:100%;overflow-wrap:anywhere}
+@keyframes guts{0%{transform:scale(.1) rotate(12deg)}9%{transform:scale(1.16) rotate(-4deg)}14%{transform:scale(.95) rotate(2deg)}19%,86%{transform:none}100%{transform:translateY(70vh) rotate(-10deg)}}
+@keyframes gulp{0%,100%{transform:none}35%{transform:scale(1.07,.9) translateY(5%)}65%{transform:scale(.96,1.06)}}
+
+.hold{display:grid;gap:10px}
 details{border-top:2px solid var(--line)}
 details:last-of-type{border-bottom:2px solid var(--line)}
 summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:800;cursor:pointer;list-style:none}

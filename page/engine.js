@@ -1,7 +1,8 @@
 /* Farkle rules. No screen code and no storage code in here: every move takes a game, returns a new one,
    and throws a GameError if the move is not allowed. Works in the page and in Node. */
 (function (root) {
-  const OPEN_WAIT = 24 * 3600 * 1000; // how long a turn sits before another player may skip it
+  const OPEN_WAIT = 24 * 3600 * 1000; // how long a turn sits before another player may put them on hold
+  const GREEDY = 450; // losing more than this to a farkle is greedy guts
   const MAX_PLAYERS = 8;
   const LOG_MAX = 60;
   const CHAT_MAX = 100; // messages kept per game
@@ -313,23 +314,29 @@
     return pass(g, now);
   }
 
-  // The turn is over. Someone who was skipped before goes again first, for the turn they missed.
+  // The turn is over. Someone who was on hold goes again first, for the turns they missed.
   function pass(g, now) {
     const from = g.turn.p, p = g.players[from];
     if (p.owed && !p.left) { p.owed--; g.turn = { ...freshTurn(from, now), extra: true }; return g; }
     return next(g, from, now);
   }
-  function next(g, from, now) {
+  // Whoever is on hold is passed over, and that turn is saved for them. In the last round their one turn stays in the line
+  // (`stays` is for someone put on hold just now), and the game ends when nobody else is left in it.
+  const here = (g) => active(g).filter((p) => !p.hold);
+  function next(g, from, now, stays) {
+    if (!here(g).length) for (const p of g.players) p.hold = false; // everyone who could play has left
     if (g.final) {
-      const id = g.players[from].id;
-      g.final.queue = g.final.queue.filter((x) => x !== id);
-      if (!g.final.queue.length) return finish(g);
-      g.turn = freshTurn(seat(g, g.final.queue[0]), now);
+      if (!stays) g.final.queue = g.final.queue.filter((x) => x !== g.players[from].id);
+      const id = g.final.queue.find((x) => here(g).some((p) => p.id === x));
+      if (!id) return finish(g);
+      g.turn = freshTurn(seat(g, id), now);
       return g;
     }
     for (let k = 1; k <= g.players.length; k++) {
-      const i = (from + k) % g.players.length;
-      if (!g.players[i].left) { g.turn = freshTurn(i, now); return g; }
+      const i = (from + k) % g.players.length, p = g.players[i];
+      if (p.left) continue;
+      if (!p.hold) { g.turn = freshTurn(i, now); return g; }
+      p.owed = (p.owed || 0) + 1;
     }
     return finish(g);
   }
@@ -337,9 +344,9 @@
   function finish(g) {
     g.status = 'over';
     g.turn = null;
-    // A tie goes to whoever got there first. Games from before that was kept go by the order of the turns.
+    // Whoever is still on hold is out. A tie goes to whoever got there first. Games from before that was kept go by the order of the turns.
     const order = g.final ? g.final.order : g.players.map((p) => p.id), known = active(g).every((p) => p.got || !p.score);
-    const inGame = active(g).sort((a, b) => b.score - a.score || (known ? (a.got || 0) - (b.got || 0) : 0) || order.indexOf(a.id) - order.indexOf(b.id));
+    const inGame = (here(g).length ? here(g) : active(g)).sort((a, b) => b.score - a.score || (known ? (a.got || 0) - (b.got || 0) : 0) || order.indexOf(a.id) - order.indexOf(b.id));
     g.winner = inGame.length ? inGame[0].id : null;
     return g;
   }
@@ -382,33 +389,45 @@
     return Object.assign(g, { status: 'over', turn: null, last: null, winner: null, draw: true });
   }
 
-  // The host can skip whoever's turn it is, also their own if they haven't rolled yet (after a roll it would be a way out of
-  // bad dice). Anyone else in the game can once the turn has waited a full day,
-  // and so must the host if the player would get no other turn: the host plays too, and could win by it.
-  const canSkip = (g, by, now) => g.status === 'playing' && active(g).some((p) => p.id === by)
-    && (current(g).id === by ? by === g.host && !g.turn.dice && !skipLoses(g) : (by === g.host && !skipLoses(g)) || now - g.turn.at >= OPEN_WAIT);
-  // In the last round a skipped player goes to the end of the line, once. With nobody left to wait for, the turn is gone.
-  const skipLoses = (g) => !!g.final && ((g.final.moved || []).includes(current(g).id) || !g.final.queue.some((id) => id !== current(g).id));
-  // How many turns someone has to come for the ones they were skipped on.
-  const owed = (g, p) => (g.status !== 'playing' || p.left ? 0 : (p.owed || 0) + (g.final && current(g).id !== p.id && g.final.queue.includes(p.id) && (g.final.moved || []).includes(p.id) ? 1 : 0));
+  // The host can put whoever's turn it is on hold, also themselves if they haven't rolled yet (after a roll it would be a way
+  // out of bad dice). Anyone else in the game can once the turn has waited a full day. So must the host if it would end the
+  // game there and then, since the host plays too and could win by it.
+  const canHold = (g, by, now) => g.status === 'playing' && active(g).some((p) => p.id === by)
+    && (holdKeeps(g) || here(g).some((p) => p.id !== current(g).id))
+    && (current(g).id === by ? by === g.host && !g.turn.dice && !holdEnds(g) : (by === g.host && !holdEnds(g)) || now - g.turn.at >= OPEN_WAIT);
+  // In the last round, someone who has had their last turn and is on a saved one keeps their score and is done.
+  const holdKeeps = (g) => !!g.final && !!g.turn.extra;
+  const holdEnds = (g) => !!g.final && !holdKeeps(g) && !g.final.queue.some((id) => id !== current(g).id && here(g).some((p) => p.id === id));
 
   // `whom` is who the page meant, so a turn that changed a moment ago never costs someone else theirs.
-  function skip(g0, by, now, whom) {
+  function hold(g0, by, now, whom) {
     if (whom && g0.status === 'playing' && current(g0).id !== whom) no('stale', 'That turn just ended. Here is where the game stands now.');
-    if (!canSkip(g0, by, now)) no('wait', g0.status === 'playing' && current(g0).id === by ? 'You can\'t skip this turn. Finish it first.' : g0.host === by ? 'They would get no other turn, so this one has to wait a full day before you can skip it.' : 'You can skip a turn once it has waited a full day.');
-    const g = begin(copy(g0), now), from = g.turn.p, p = g.players[from], loses = skipLoses(g);
-    note(g, { k: 'skip', p: from });
+    if (!canHold(g0, by, now)) no('wait', g0.status !== 'playing' ? 'This game is not being played right now.' : current(g0).id === by ? 'You can\'t go on hold in this turn. Finish it first.'
+      : !here(g0).some((p) => p.id !== current(g0).id) ? 'Everyone else is on hold, so somebody has to come back first.' : g0.host === by ? 'That would end the game, so this turn has to wait a full day first.' : 'You can put someone on hold once their turn has waited a full day.');
+    const g = begin(copy(g0), now), from = g.turn.p, p = g.players[from], keeps = holdKeeps(g);
+    note(g, { k: keeps ? 'skip' : 'hold', p: from });
     g.last = null;
-    if (!g.final) p.owed = (p.owed || 0) + 1;
-    else if (loses) p.owed = 0;
-    else {
-      g.final.queue = [...g.final.queue.filter((id) => id !== p.id), p.id];
-      g.final.moved = [...(g.final.moved || []), p.id];
-      g.turn = freshTurn(seat(g, g.final.queue[0]), now);
-      return g;
-    }
-    return next(g, from, now);
+    if (keeps) p.owed = 0;
+    else { p.hold = true; if (!g.final) p.owed = (p.owed || 0) + 1; }
+    return next(g, from, now, !keeps);
   }
+
+  // Back in the game, by themselves or by the host. Their saved turns come when it's their turn. This leaves rev alone, like
+  // the lobby does, so it never spoils the roll of whoever is playing.
+  function back(g0, id, by) {
+    if (g0.status !== 'playing') no('over', 'This game is not being played right now.');
+    const i = seat(g0, id);
+    if (i < 0 || g0.players[i].left) no('gone', 'That player is not in this game.');
+    if (by !== id && by !== g0.host) no('host', 'Only the person who made the game can bring someone back.');
+    if (!g0.players[i].hold) return g0; // tapped twice
+    const g = copy(g0);
+    g.players[i].hold = false;
+    note(g, { k: 'back', p: i });
+    g.hall = (g.hall || 0) + 1;
+    return g;
+  }
+
+  const greedy = (g) => !!g.last && g.last.k === 'farkle' && g.last.n > GREEDY;
 
   function rematch(g0, id, now, first = 0) {
     if (g0.status !== 'over') no('playing', 'This game is not over yet.');
@@ -461,15 +480,16 @@
       case 'bank': return bank(g, who, cmd.pick || [], now);
       case 'leave': return remove(g, who, who, now);
       case 'remove': return remove(g, cmd.who, who, now);
-      case 'skip': return skip(g, who, now, cmd.whom);
+      case 'hold': case 'skip': return hold(g, who, now, cmd.whom); // skip is what pages from before the hold say
+      case 'back': return back(g, cmd.who || who, who);
       case 'draw': return draw(g, who, now);
       case 'say': return say(g, who, cmd.text, now);
       case 'react': return react(g, who, cmd.fx, now);
       default: return no('move', 'That is not a move.');
     }
   }
-  // Joining, leaving, talking and calling it a draw are fine even if someone else moved a moment ago. Everything else is not.
-  const anyRev = (cmd) => ['join', 'leave', 'remove', 'draw', 'say', 'react'].includes(cmd && cmd.do);
+  // Joining, leaving, coming back, talking and calling it a draw are fine even if someone else moved a moment ago. Everything else is not.
+  const anyRev = (cmd) => ['join', 'leave', 'remove', 'back', 'draw', 'say', 'react'].includes(cmd && cmd.do);
 
   // Points the current player still needs to go in front, during the last round.
   function toBeat(g) {
@@ -479,7 +499,7 @@
   }
 
   const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, cleanSay, SAY_MAX, REACTIONS, create, join, start, roll, bank,
-    bankBlock, remove, draw, waiting, member, nextUp, skip, canSkip, skipLoses, owed, rematch, current, active, seat, toBeat };
+    bankBlock, GREEDY, greedy, remove, draw, waiting, member, nextUp, hold, canHold, holdEnds, holdKeeps, back, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

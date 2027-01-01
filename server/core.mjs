@@ -41,6 +41,8 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
   function tell(before, g, me, id) {
     const turn = turnOf(g), began = g.status === 'playing' && (!before || before.status === 'lobby');
     const who = began ? F.active(g).map((p) => p.id) : turn && turn !== turnOf(before) ? [turn] : [];
+    // Someone else put them on hold.
+    for (const p of g.players) if (p.hold && before && !before.players.some((q) => q.id === p.id && q.hold)) who.push(p.id);
     let any = false;
     for (const p of who) if (p !== me && db.phonesOf(p).length) { db.addNote(p, id, now(), now() + NOTE_WAIT, began); any = true; }
     if (any) wake(now() + NOTE_WAIT);
@@ -50,11 +52,12 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
     if (!g || g.status !== 'playing') return null;
     const cur = F.current(g), name = (i) => g.players[i].name, me = g.players.find((x) => x.id === p && !x.left);
     if (!me) return null;
+    if (me.hold) return { title: "You're on hold in Farkle", body: 'Your turns are saved. Open the game and tap "I\'m back" when you can play. If the game ends first, you\'re out.' };
     if (cur.id !== p) return began ? { title: 'Your Farkle game has started', body: g.log.length ? `It's ${cur.name}'s turn.` : `${cur.name} goes first.` } : null;
     if (g.turn.dice) return null; // already rolling
     const last = g.last, beat = F.toBeat(g), n = (x) => x.toLocaleString('en-US');
     const news = !last ? '' : last.k === 'farkle' ? `${name(last.p)} farkled${last.n ? ` and lost ${n(last.n)}` : ''}. ` : `${name(last.p)} banked ${n(last.n)}. `;
-    return { title: "It's your turn in Farkle", body: news + (beat > 0 ? `${F.owed(g, me) ? `These are your last ${F.owed(g, me) + 1} turns` : 'This is your last turn'}, and ${n(beat)} or more takes the lead.` : g.log.length ? `You have ${n(me.score)}.` : 'You go first.') + (F.owed(g, me) && !(beat > 0) ? ' You also get a catch-up turn.' : '') };
+    return { title: "It's your turn in Farkle", body: news + (beat > 0 ? `${me.owed ? `These are your last ${me.owed + 1} turns` : 'This is your last turn'}, and ${n(beat)} or more takes the lead.` : g.log.length ? `You have ${n(me.score)}.` : 'You go first.') + (me.owed && !(beat > 0) ? ` You also get ${me.owed > 1 ? `${me.owed} catch-up turns` : 'a catch-up turn'}.` : '') };
   }
   const keys = async () => { const had = db.kept('push'); if (had) return had; const made = await push.newKeys(); return db.kept('push') || db.keep('push', made); };
   // The same pass is used again for some hours, since Apple doesn't want a new one each time.

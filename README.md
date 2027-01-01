@@ -40,7 +40,7 @@ Someone's first points in a game get a banner and confetti on every phone, once.
 Every roll, keep and bank plays on everyone else's screen, one step at a time, even when the turn was over before their phone heard about it. Someone who was away sees the latest turns when they open the game, and can skip ahead. Each game keeps its latest 40 steps for this.
 
 ## Notifications
-"Notify me when it's my turn" sends a phone a notification when that person's turn comes, and when a game they are in starts. It waits 12 seconds, and isn't sent if they have looked at the game by then. A computer left open on the game counts as looking. Each person can have it on 5 phones.
+"Notify me when it's my turn" sends a phone a notification when that person's turn comes, when a game they are in starts, and when someone puts them on hold. It waits 12 seconds, and isn't sent if they have looked at the game by then. A computer left open on the game counts as looking. Each person can have it on 5 phones.
 
 - **iPhone (iOS 16.4 or newer):** Apple only allows this for a site on the Home Screen. In Safari: Share, Add to Home Screen, open Farkle from there, tap the button, then Allow. The app on the Home Screen starts from that person's own link, so their games come along.
 - **Android and computers:** tap the button and allow it.
@@ -50,13 +50,18 @@ No account or key is needed: the server makes its own keys the first time and ke
 ## Lobby
 Anyone who opens the link of a game that is going watches it live. If they type a name they are in its lobby: they can write in the trash talk, and they are in the next game when one of the players taps Play again. Their page then goes there by itself. The lobby holds 8. If the next game has no seat left, they stay in line for the one after. The person who made the game can take someone out of the lobby.
 
-## Skipping someone
-The person who made the game can skip whoever's turn it is, with "Skip Ben's turn" under the dice. Points not banked in that turn are gone, and the skipped player gets a whole catch-up turn right after their next one. Skipped three times is three catch-up turns, so everyone ends up with the same number. They can also skip their own turn before they roll, under "Skip, end, leave or remove". Anyone else in the game can skip a turn that has waited a full day.
+## On hold
+The person who made the game can put whoever's turn it is on hold, with "Put Ben on hold" under the dice. The game goes on without Ben, and every turn he misses is saved, the one he was in included (points not banked in it are gone). When he taps "I'm back", or the person who made the game taps "Ben is back", the saved turns come right after his next one. If the game ends while he is still on hold, he is out and can't win. He gets a notification when he is put on hold, if he has those on.
 
-In the last round a skipped player goes to the end of the line instead, once. If a skip would leave them with no other turn (they were moved already, or are the last one to play), it has to wait a full day, also for the person who made the game, since that person plays too. Ending the game as a draw is always possible.
+They can also put themselves on hold before they roll, under "Hold, end, leave or remove". Anyone else in the game can put someone on hold once their turn has waited a full day.
+
+In the last round, someone on hold can still come back for their last turn and the saved ones until everyone else is done. Putting the last one left on hold would end the game there and then, so that turn has to wait a full day first, also for the person who made the game, since that person plays too. Someone who has had their last turn and is on a saved one can be skipped, and keeps their score.
+
+## Greedy guts
+A farkle that loses more than 450 points gets a big "Greedy guts!" on every screen. Change the number in `GREEDY` in `page/engine.js`.
 
 ## Ending early
-The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "Skip, end, leave or remove". Nobody wins and the scores stay up.
+The person who made the game (or whoever it passed to, if they left) can end it at any time as a draw, under "Hold, end, leave or remove". Nobody wins and the scores stay up.
 
 ## How it is built
 - `page/engine.js`: the rules. No screen and no storage. The server uses the same file.
@@ -71,4 +76,4 @@ The person who made the game (or whoever it passed to, if they left) can end it 
 People are known by a cookie. "Use another phone" on the first screen gives them a private link that carries it over, and the page asks before a phone becomes someone else. Anyone with a game's link can watch it. Search engines are asked to leave the site out, since it carries the family's name. Games nobody touches for 180 days are removed, and games that never started after 14 days. One internet address can make 40 new games an hour, and the addresses are kept for about a day to count that. The free plan allows 100,000 requests a day, so a stranger with the address could still use that up for a day.
 
 ## Tests
-`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`, `moves`, `push`, `skip`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
+`npm test` checks the rules and the server (Node 22 or newer). The other tests in `test/` play whole games in a real browser with separate players, and need Playwright: `node --test test/site.test.js` (or `phone`, `online`, `talk`, `hall`, `moves`, `push`, `hold`). Set `CF_URL` to a running `npm start` address to play one against Cloudflare's own runtime too. If Playwright or its browser is somewhere unusual, set `PLAYWRIGHT` and `CHROMIUM` to their paths.
