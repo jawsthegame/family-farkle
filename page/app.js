@@ -700,7 +700,7 @@
   function scoreboard(g) {
     const cur = F.current(g);
     return h('ul', { class: 'scores' + (g.players.length > 3 ? ' many' : ''), 'aria-label': 'Scores' }, g.players.map((p) => {
-      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : p.hold ? (g.status === 'playing' ? 'On hold' : g.draw ? '' : 'Out') : p.owed && g.status === 'playing' ? `+${turns(p.owed)}` : p.id === me && ui.id !== 'phone' ? 'You' : '';
+      const tag = p.left ? 'Left' : p.id === g.winner ? 'Won' : g.final && g.status === 'playing' && g.final.by === p.id ? 'To beat' : p.hold ? (g.status === 'playing' ? 'On hold' : g.draw || p.done ? '' : 'Out') : p.owed && g.status === 'playing' ? `+${turns(p.owed)}` : p.id === me && ui.id !== 'phone' ? 'You' : '';
       return h('li', { class: (cur && cur.id === p.id) || p.id === g.winner ? 'now' : p.left ? 'left' : '', 'aria-current': cur && cur.id === p.id ? 'true' : null },
         h('span', { class: 'bar', style: `width:${Math.min(100, (100 * p.score) / g.rules.target)}%` }), h('span', { class: 'who' }, p.name), tag && h('span', { class: 'tag' }, tag), h('span', { class: 'pts' }, num(p.score)));
     }));
@@ -748,7 +748,7 @@
     const holdOk = !one && !ui.readOnly && F.canHold(g, me, Date.now()), inIt = one || F.active(g).some((p) => p.id === me), host = g.host === me, more = cur.owed || 0;
     return [scoreboard(g),
       need > 0 && !(film && !t.dice) && h('p', { class: 'notice' }, `Last ${more ? `${more + 1} turns` : 'turn'} for ${my && !one ? 'you' : cur.name}: ${num(need)} or more takes the lead.`),
-      self?.hold && h('div', { class: 'notice hold', id: 'held' }, h('span', null, `You're on hold, with ${turns(saved(g, self))} saved. If the game ends first, you're out.`), !ui.readOnly && btn('back-me', "I'm back", () => act({ do: 'back' }), 'full', ui.busy)),
+      self?.hold && h('div', { class: 'notice hold', id: 'held' }, h('span', null, `You're on hold, with ${turns(saved(g, self))} saved. ${self.done ? 'Your score counts either way.' : "If the game ends first, you're out."}`), !ui.readOnly && btn('back-me', "I'm back", () => act({ do: 'back' }), 'full', ui.busy)),
       !my && !film && self?.owed > 0 && !self.hold && h('p', { class: 'notice', id: 'owed' }, `You get ${self.owed > 1 ? `${self.owed} catch-up turns` : 'a catch-up turn'} right after your next one.`),
       tray(g, my),
       (my || t.dice) && h('div', { class: 'turn' }, h('span', null, h('strong', { id: 'turnpts' }, num(total)), h('span', { class: 'soft' }, ' this turn')),
@@ -760,7 +760,7 @@
       behind && (ui.skipEl ||= btn('film-end', 'Skip ahead', () => ui.film && endFilm(), 'alt full')), // one button for good, so a redraw can't swallow a tap
       !my && !behind && inIt && h('div', { class: 'plain' }, h('span', null, `Their turn started ${ago(t.at)}. A message can help.`),
         copyBox('nudge', `Copy a note for ${cur.name}`, `${cur.name}, it's your turn in Farkle${gameLink() ? ': ' + gameLink() : '.'}`),
-        !film && (holdOk ? holdBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'hold-wait' }, F.holdEnds(g) ? `Putting ${cur.name} on hold would end the game, so it has to wait a full day. You can also end it as a draw below.`
+        !film && (holdOk ? holdBtn(g) : host && !one && !ui.readOnly && h('span', { class: 'soft small', id: 'hold-wait' }, F.holdEnds(g) ? `Nobody else has a turn left, so putting ${cur.name} on hold would end the game. That has to wait a full day. You can also end it as a draw below.`
           : `Everyone else is on hold, so ${cur.name} can't be.`))),
       holdBox(g),
       !my && !behind && (inIt || waits(g)) && bellBox(),
@@ -772,7 +772,7 @@
   }
 
   const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
-  const saved = (g, p) => (p.owed || 0) + (g.final ? 1 : 0); // what someone on hold gets when they come back. In the last round their own last turn waits too.
+  const saved = (g, p) => (p.owed || 0) + (g.final && !p.done ? 1 : 0); // what someone on hold gets when they come back. In the last round their own last turn waits too.
   // Everyone can see who is on hold. The host can bring them back, for someone who says so in the chat or on the phone.
   function holdBox(g) {
     const one = ui.id === 'phone', away = F.active(g).filter((p) => p.hold && (one || p.id !== me));
@@ -781,10 +781,9 @@
   }
   // What happens to the player is on the button, so nobody does it without knowing.
   function holdBtn(g) {
-    const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts, who = you ? 'you' : cur.name, lost = pts ? `, but not these ${num(pts)}` : '';
-    const [label, sure] = F.holdKeeps(g) ? [you ? 'Skip my other turns' : `Skip ${who}'s other turns`, `Tap again. ${you ? 'You keep' : `${who} keeps`} ${num(cur.score)}${lost}`]
-      : [`Put ${you ? 'me' : who} on hold`, F.holdEnds(g) ? `Tap again. The game ends, and ${who} ${you ? 'are' : 'is'} out` : `Tap again. ${you ? 'Your' : `${who}'s`} turns are saved${lost}`];
-    return sureBtn('hold', label, sure, () => act({ do: 'hold', whom: cur.id }, { who: ui.id === 'phone' ? g.host : me }));
+    const cur = F.current(g), you = ui.id !== 'phone' && cur.id === me, pts = g.turn.pts, who = you ? 'me' : cur.name;
+    const sure = F.holdEnds(g) ? `Tap again. The game ends, and ${g.turn.extra ? `${cur.name} loses the turns that were saved` : `${cur.name} is out`}` : `Tap again. ${you ? 'Your' : `${who}'s`} turns are saved${pts ? `, but not these ${num(pts)}` : ''}`;
+    return sureBtn('hold', `Put ${who} on hold`, sure, () => act({ do: 'hold', whom: cur.id }, { who: ui.id === 'phone' ? g.host : me }));
   }
 
   function extras(g, inIt) {

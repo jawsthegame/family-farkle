@@ -51,11 +51,11 @@ No account or key is needed: the server makes its own keys the first time and ke
 Anyone who opens the link of a game that is going watches it live. If they type a name they are in its lobby: they can write in the trash talk, and they are in the next game when one of the players taps Play again. Their page then goes there by itself. The lobby holds 8. If the next game has no seat left, they stay in line for the one after. The person who made the game can take someone out of the lobby.
 
 ## On hold
-The person who made the game can put whoever's turn it is on hold, with "Put Ben on hold" under the dice. The game goes on without Ben, and every turn he misses is saved, the one he was in included (points not banked in it are gone). When he taps "I'm back", or the person who made the game taps "Ben is back", the saved turns come right after his next one. If the game ends while he is still on hold, he is out and can't win. He gets a notification when he is put on hold, if he has those on.
+The person who made the game can put whoever's turn it is on hold, with "Put Ben on hold" under the dice. The game goes on without Ben, and every turn he misses is saved, the one he was in included (points not banked in it are gone). When he taps "I'm back", or the person who made the game taps "Ben is back", the saved turns come right after his next one. If the game ends while he is still on hold, he is out and can't win. He gets a notification when he is put on hold and when the last round starts without him, if he has those on.
 
 They can also put themselves on hold before they roll, under "Hold, end, leave or remove". Anyone else in the game can put someone on hold once their turn has waited a full day.
 
-In the last round, someone on hold can still come back for their last turn and the saved ones until everyone else is done. Putting the last one left on hold would end the game there and then, so that turn has to wait a full day first, also for the person who made the game, since that person plays too. Someone who has had their last turn and is on a saved one can be skipped, and keeps their score.
+In the last round, someone on hold can still come back for their last turn and the saved ones until everyone else is done. Putting the last one left on hold would end the game there and then, so that turn has to wait a full day first, also for the person who made the game, since that person plays too. Someone who had their last turn already and is on a saved one can go on hold too, and their score counts even if they don't come back.
 
 ## Greedy guts
 A farkle that loses more than 450 points gets a big "Greedy guts!" on every screen. Change the number in `GREEDY` in `page/engine.js`.

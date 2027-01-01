@@ -299,7 +299,7 @@ test('on hold: who can be, when nobody else is left, and a page from before', ()
   g = miss(miss(g)); assert.equal(at(g), 'c,false'); assert.equal(P(g, 'a').owed, 3); g = miss(F.back(g, 'a', 'a')); assert.equal(at(g), 'a,false'); assert.throws(() => F.hold(F.roll(g, 'a', [], 5, dice('11346')), 'a', 5), err('wait')); // not after a roll
   h = F.remove(F.remove(g, 'a', 'a', 3), 'c', 'c', 3); assert.equal(h.status, 'over'); assert.equal(h.winner, 'b'); // the last one in the game wins it, also from hold
   h = F.remove(g, 'b', 'a', 3); assert.equal(h.status, 'playing'); assert.throws(() => F.back(h, 'b', 'a'), err('gone'));
-  h = F.apply(miss(five(2)), 'a', { do: 'skip', whom: 'b' }, 4); assert.equal(P(h, 'b').hold, true); assert.equal(at(h), 'a,false'); assert.equal(F.apply(h, 'b', { do: 'back' }, 5).players[1].hold, false); assert.equal(F.anyRev({ do: 'back' }), true);
+  assert.throws(() => F.apply(miss(five(2)), 'a', { do: 'skip', whom: 'b' }, 4), err('old')); h = F.apply(miss(five(2)), 'a', { do: 'hold', whom: 'b' }, 4); assert.equal(P(h, 'b').hold, true); assert.equal(at(h), 'a,false'); assert.equal(F.apply(h, 'b', { do: 'back' }, 5).players[1].hold, false); assert.equal(F.anyRev({ do: 'back' }), true);
   h = F.rematch(F.draw(h, 'a', 6), 'a', 7); assert.ok(h.players.every((p) => !p.hold && !p.owed));
   // a game from the days of the skip: a turn that was owed still comes, and so does one that had been moved to the end
   h = miss(five(3)); h.players[1].owed = 1; h = miss(h); assert.equal(at(h), 'b,true');
@@ -315,8 +315,11 @@ test('on hold in the last round: out if the game ends first, and the host can no
   g = win(five(3)); assert.equal(at(g), 'b,false'); g = F.hold(g, 'a', 6); assert.equal(at(g), 'c,false'); assert.equal(P(g, 'b').owed || 0, 0); h = miss(F.back(g, 'b', 'a')); assert.equal(at(h), 'b,false'); assert.equal(miss(h).status, 'over'); assert.equal(miss(g).status, 'over');
   // the host can't win by putting the last one on hold, unless the turn has waited a day
   assert.equal(F.holdEnds(g), true); assert.throws(() => F.hold(g, 'a', 7), err('wait')); h = F.hold(g, 'a', day); assert.equal(h.status, 'over'); assert.equal(h.winner, 'a'); g = win(five(2)); assert.throws(() => F.hold(g, 'a', 6), err('wait')); assert.equal(F.hold(g, 'a', day).winner, 'a');
-  // after the last turn, saved turns can be skipped but the score stays
-  g = F.back(F.hold(miss(five(3)), 'a', 6), 'b', 'b'); g = win(miss(miss(g))); assert.equal(g.final.by, 'b'); assert.equal(at(g), 'b,true'); assert.equal(F.holdKeeps(g), true); g = F.hold(g, 'a', 7); assert.equal(at(g), 'c,false'); assert.ok(!P(g, 'b').hold); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
+  // on a saved turn after the last one: still saved, and the score counts either way. The host can't end it there either
+  g = F.back(F.hold(F.hold(miss(five(3)), 'a', 6), 'a', 6), 'b', 'b'); assert.equal(at(g), 'a,false'); g = win(jump(win(g), [10000, 500, 0])); assert.equal(at(g), 'b,true'); assert.equal(P(g, 'b').score, 10500); assert.equal(F.holdEnds(g), true); assert.throws(() => F.hold(g, 'a', 7), err('wait')); h = F.hold(g, 'a', day); assert.equal(h.status, 'over'); assert.equal(h.winner, 'b');
+  g = F.back(g, 'c', 'c'); h = F.hold(g, 'a', 7); assert.equal(at(h), 'c,false'); assert.equal(P(h, 'b').owed, 1); assert.equal(miss(miss(h)).winner, 'b'); h = miss(miss(F.back(h, 'b', 'b'))); assert.equal(at(h), 'b,true'); assert.equal(P(h, 'b').owed, 0); h = miss(h); assert.equal(h.status, 'over'); assert.equal(h.winner, 'b');
+  // the host goes to someone who is here, and the score to beat is that of someone who can still win
+  h = F.hold(miss(five(4)), 'a', 6); assert.equal(F.remove(h, 'a', 'a', 7).host, 'c'); h = jump(win(h), [1000, 9000, 10000, 0]); assert.equal(at(h), 'd,false'); h = F.remove(h, 'c', 'c', 8); assert.equal(F.toBeat(h), 1001);
   // whoever set the score leaves while the others are on hold: they are back
   g = win(F.hold(F.hold(miss(five(4)), 'a', 6), 'a', 6)); assert.equal(at(g), 'a,false'); g = F.remove(F.remove(g, 'd', 'a', 7), 'a', 'a', 7); assert.equal(at(g), 'b,false'); assert.ok(g.players.every((p) => !p.hold)); g = miss(miss(g)); assert.equal(at(g), 'c,false'); g = miss(miss(g)); assert.equal(g.status, 'over'); assert.equal(g.winner, 'b');
   // a tie goes to whoever got there first, also when the line changed. An older game goes by the order of the turns.

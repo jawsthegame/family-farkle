@@ -41,8 +41,8 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
   function tell(before, g, me, id) {
     const turn = turnOf(g), began = g.status === 'playing' && (!before || before.status === 'lobby');
     const who = began ? F.active(g).map((p) => p.id) : turn && turn !== turnOf(before) ? [turn] : [];
-    // Someone else put them on hold.
-    for (const p of g.players) if (p.hold && before && !before.players.some((q) => q.id === p.id && q.hold)) who.push(p.id);
+    // Someone else put them on hold, or the last round started without them.
+    for (const p of g.status === 'playing' && before ? g.players : []) if (p.hold && ((g.final && !before.final) || !before.players.some((q) => q.id === p.id && q.hold))) who.push(p.id);
     let any = false;
     for (const p of who) if (p !== me && db.phonesOf(p).length) { db.addNote(p, id, now(), now() + NOTE_WAIT, began); any = true; }
     if (any) wake(now() + NOTE_WAIT);
@@ -52,7 +52,8 @@ export function createCore(db, { now = Date.now, die, random, wake = () => {}, s
     if (!g || g.status !== 'playing') return null;
     const cur = F.current(g), name = (i) => g.players[i].name, me = g.players.find((x) => x.id === p && !x.left);
     if (!me) return null;
-    if (me.hold) return { title: "You're on hold in Farkle", body: 'Your turns are saved. Open the game and tap "I\'m back" when you can play. If the game ends first, you\'re out.' };
+    if (me.hold && g.final && !me.done) return { title: 'Last round in Farkle', body: 'You\'re on hold. Open the game and tap "I\'m back" before the others are done, or you\'re out.' };
+    if (me.hold) return { title: "You're on hold in Farkle", body: 'Your turns are saved. Open the game and tap "I\'m back" when you can play.' + (me.done ? '' : ' If the game ends first, you\'re out.') };
     if (cur.id !== p) return began ? { title: 'Your Farkle game has started', body: g.log.length ? `It's ${cur.name}'s turn.` : `${cur.name} goes first.` } : null;
     if (g.turn.dice) return null; // already rolling
     const last = g.last, beat = F.toBeat(g), n = (x) => x.toLocaleString('en-US');

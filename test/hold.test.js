@@ -8,7 +8,7 @@ const fits = async (p) => assert.equal(await p.evaluate(() => document.documentE
 // Ann on her own page, and the others as the server sees them.
 const ann = async (s, others, opt = {}) => { const a = await phone(br, s.url, '', opt); await a.click('#new'); await a.fill('#name', 'Ann'); await a.click('#make'); await a.waitForSelector('#start'); const id = a.url().split('game-')[1], g = () => JSON.parse(s.games.get(id));
   others.forEach((n) => s.core.act(n[0].toLowerCase(), id, { do: 'join', name: n })); return { a, id, g, act: (who, dice, cmd) => { s.dice = [...dice].map(Number); return s.core.act(who, id, { ...cmd, rev: g().rev }); } }; };
-const roll = async (s, p, dice) => { s.dice = [...dice].map(Number); await p.waitForSelector('#roll:not(:disabled)', soon); await p.click('#roll'); };
+const roll = async (s, p, dice) => { await p.waitForSelector('#roll:not(:disabled)', soon); s.dice = [...dice].map(Number); await p.click('#roll'); for (const end = Date.now() + 9000; s.dice.length;) { assert.ok(Date.now() < end); await p.waitForTimeout(20); } };
 
 test('on hold in the middle of a turn: play goes on, turns are saved, and "I\'m back" brings them all', T, async () => {
   const s = await site(), { a, id, g } = await ann(s, []), b = await phone(br, a.url()); await b.fill('#name', 'Ben'); await b.click('#join'); await b.waitForSelector('#leave'); const c = await phone(br, a.url()); await c.fill('#name', 'Cy'); await c.click('#join'); await c.waitForSelector('#leave'); await text(a, '#start', '3 players'); await a.click('#start'); await a.waitForSelector('#roll');
@@ -28,8 +28,8 @@ test('the last round: out if the game ends first, and the host can not end it by
   await text(a, '#msg', 'Waiting for Ben'); await a.click('#hold', soon); await a.click('#hold'); await text(a, '#msg', 'Ben is on hold. Waiting for Cy'); await text(a, '#away', '1 turn saved'); await text(a, '#hold-wait', 'would end the game'); assert.equal(await a.locator('#hold').count(), 0); await fits(a);
   assert.throws(() => act('a', '', { do: 'back', who: 'b' }), (e) => e.code === 'host'); assert.throws(() => act(g().host, '', { do: 'hold' }), (e) => e.code === 'wait');
   await a.click('#back-b'); await a.waitForSelector('#away', { state: 'detached' }); await text(a, '#hold', '^Put Cy on hold$'); act('c', '22346', { do: 'roll' }); await text(a, '#msg', '^Waiting for Ben'); await text(a, '#hold-wait', 'would end the game');
-  // a page from before the hold still works, a day later
-  s.skew = 25 * 3600e3; act(g().host, '', { do: 'skip', whom: 'b' }); await a.waitForSelector('text=You won!', soon); await text(a, '.scores', 'BenOut'); assert.deepEqual(a.errors, []); s.close(); });
+  // a page from before the hold is told to reload
+  assert.throws(() => act(g().host, '', { do: 'skip', whom: 'b' }), (e) => e.code === 'old'); s.skew = 25 * 3600e3; act(g().host, '', { do: 'hold', whom: 'b' }); await a.waitForSelector('text=You won!', soon); await text(a, '.scores', 'BenOut'); assert.deepEqual(a.errors, []); s.close(); });
 
 test('while the end of a turn plays back, the host can not put the next player on hold by mistake', T, async () => {
   const s = await site(), { a, g, act } = await ann(s, ['Ben', 'Cy']); await text(a, '#start', '3 players'); await a.click('#start'); await roll(s, a, '22346'); await text(a, '#msg', 'Waiting for Ben'); act('b', '11134', { do: 'roll' }); await a.click('#hold', soon); await text(a, '#hold', 'Tap again');

@@ -152,6 +152,7 @@ section{display:grid;gap:10px}
 .guts-art svg{display:block;width:min(74vw,400px,58vh);margin:0 auto;animation:gulp .55s 5 .5s}
 .guts-big{font:400 clamp(44px,15.5vw,104px)/.95 var(--show);text-transform:uppercase;color:var(--sun);text-shadow:0 5px 0 #a92d13,0 10px 24px rgba(0,0,0,.6)}
 .guts-who{display:inline-block;margin-top:16px;background:#fff;color:var(--die-ink);border-radius:99px;padding:8px 18px;font-weight:800;font-size:18px;max-width:100%;overflow-wrap:anywhere}
+@media(max-height:480px){.guts-art svg{width:min(50vw,46vh)}.guts-big{font-size:min(9vw,15vh)}.guts-who{margin-top:6px}}
 @keyframes guts{0%{transform:scale(.1) rotate(12deg)}9%{transform:scale(1.16) rotate(-4deg)}14%{transform:scale(.95) rotate(2deg)}19%,86%{transform:none}100%{transform:translateY(70vh) rotate(-10deg)}}
 @keyframes gulp{0%,100%{transform:none}35%{transform:scale(1.07,.9) translateY(5%)}65%{transform:scale(.96,1.06)}}
 

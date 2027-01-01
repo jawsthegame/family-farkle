@@ -323,15 +323,20 @@
   // Whoever is on hold is passed over, and that turn is saved for them. In the last round their one turn stays in the line
   // (`stays` is for someone put on hold just now), and the game ends when nobody else is left in it.
   const here = (g) => active(g).filter((p) => !p.hold);
+  const stillIn = (p) => !p.left && (!p.hold || !!p.done); // who can still win as things stand
   function next(g, from, now, stays) {
-    if (!here(g).length) for (const p of g.players) p.hold = false; // everyone who could play has left
+    const free = () => { if (!here(g).length) for (const p of g.players) p.hold = false; }; // everyone who could play has left
     if (g.final) {
       if (!stays) g.final.queue = g.final.queue.filter((x) => x !== g.players[from].id);
+      if (!g.players.some(stillIn)) free();
       const id = g.final.queue.find((x) => here(g).some((p) => p.id === x));
       if (!id) return finish(g);
-      g.turn = freshTurn(seat(g, id), now);
+      const i = seat(g, id), p = g.players[i];
+      g.turn = freshTurn(i, now);
+      if (p.done) { p.owed--; g.turn.extra = true; }
       return g;
     }
+    free();
     for (let k = 1; k <= g.players.length; k++) {
       const i = (from + k) % g.players.length, p = g.players[i];
       if (p.left) continue;
@@ -344,9 +349,9 @@
   function finish(g) {
     g.status = 'over';
     g.turn = null;
-    // Whoever is still on hold is out. A tie goes to whoever got there first. Games from before that was kept go by the order of the turns.
+    // Whoever is still on hold is out, unless they had their last turn. A tie goes to whoever got there first. Games from before that was kept go by the order of the turns.
     const order = g.final ? g.final.order : g.players.map((p) => p.id), known = active(g).every((p) => p.got || !p.score);
-    const inGame = (here(g).length ? here(g) : active(g)).sort((a, b) => b.score - a.score || (known ? (a.got || 0) - (b.got || 0) : 0) || order.indexOf(a.id) - order.indexOf(b.id));
+    const inGame = (g.players.some(stillIn) ? g.players.filter(stillIn) : active(g)).sort((a, b) => b.score - a.score || (known ? (a.got || 0) - (b.got || 0) : 0) || order.indexOf(a.id) - order.indexOf(b.id));
     g.winner = inGame.length ? inGame[0].id : null;
     return g;
   }
@@ -374,7 +379,7 @@
     g.players[i].left = true;
     note(g, { k: by === id ? 'left' : 'removed', p: i });
     if (g.final) g.final.queue = g.final.queue.filter((x) => x !== id);
-    if (g.host === id) { const h = active(g)[0]; if (h) g.host = h.id; }
+    if (g.host === id) { const h = here(g)[0] || active(g)[0]; if (h) g.host = h.id; }
     if (active(g).length < 2) { g.last = null; return finish(g); }
     if (theirs) { g.last = null; pass(g, now); }
     return g;
@@ -393,23 +398,22 @@
   // out of bad dice). Anyone else in the game can once the turn has waited a full day. So must the host if it would end the
   // game there and then, since the host plays too and could win by it.
   const canHold = (g, by, now) => g.status === 'playing' && active(g).some((p) => p.id === by)
-    && (holdKeeps(g) || here(g).some((p) => p.id !== current(g).id))
+    && ((g.final && g.turn.extra) || here(g).some((p) => p.id !== current(g).id))
     && (current(g).id === by ? by === g.host && !g.turn.dice && !holdEnds(g) : (by === g.host && !holdEnds(g)) || now - g.turn.at >= OPEN_WAIT);
-  // In the last round, someone who has had their last turn and is on a saved one keeps their score and is done.
-  const holdKeeps = (g) => !!g.final && !!g.turn.extra;
-  const holdEnds = (g) => !!g.final && !holdKeeps(g) && !g.final.queue.some((id) => id !== current(g).id && here(g).some((p) => p.id === id));
+  const holdEnds = (g) => !!g.final && !g.final.queue.some((id) => id !== current(g).id && here(g).some((p) => p.id === id));
 
   // `whom` is who the page meant, so a turn that changed a moment ago never costs someone else theirs.
   function hold(g0, by, now, whom) {
     if (whom && g0.status === 'playing' && current(g0).id !== whom) no('stale', 'That turn just ended. Here is where the game stands now.');
     if (!canHold(g0, by, now)) no('wait', g0.status !== 'playing' ? 'This game is not being played right now.' : current(g0).id === by ? 'You can\'t go on hold in this turn. Finish it first.'
       : !here(g0).some((p) => p.id !== current(g0).id) ? 'Everyone else is on hold, so somebody has to come back first.' : g0.host === by ? 'That would end the game, so this turn has to wait a full day first.' : 'You can put someone on hold once their turn has waited a full day.');
-    const g = begin(copy(g0), now), from = g.turn.p, p = g.players[from], keeps = holdKeeps(g);
-    note(g, { k: keeps ? 'skip' : 'hold', p: from });
+    const g = begin(copy(g0), now), from = g.turn.p, p = g.players[from], q = g.final && g.final.queue;
+    note(g, { k: 'hold', p: from });
     g.last = null;
-    if (keeps) p.owed = 0;
-    else { p.hold = true; if (!g.final) p.owed = (p.owed || 0) + 1; }
-    return next(g, from, now, !keeps);
+    p.hold = true;
+    if (!q || g.turn.extra) p.owed = (p.owed || 0) + 1;
+    if (q && g.turn.extra) { p.done = true; if (!q.includes(p.id)) q.push(p.id); } // had their last turn, so the score counts even if they don't come back
+    return next(g, from, now, true);
   }
 
   // Back in the game, by themselves or by the host. Their saved turns come when it's their turn. This leaves rev alone, like
@@ -480,7 +484,8 @@
       case 'bank': return bank(g, who, cmd.pick || [], now);
       case 'leave': return remove(g, who, who, now);
       case 'remove': return remove(g, cmd.who, who, now);
-      case 'hold': case 'skip': return hold(g, who, now, cmd.whom); // skip is what pages from before the hold say
+      case 'hold': return hold(g, who, now, cmd.whom);
+      case 'skip': return no('old', 'Skipping has changed. Close Farkle, open it again, and then put them on hold.'); // a page from before the hold
       case 'back': return back(g, cmd.who || who, who);
       case 'draw': return draw(g, who, now);
       case 'say': return say(g, who, cmd.text, now);
@@ -495,11 +500,11 @@
   function toBeat(g) {
     if (!g.final || g.status !== 'playing') return 0;
     const me = current(g);
-    return Math.max(...active(g).filter((p) => p.id !== me.id).map((p) => p.score)) + 1 - me.score;
+    return Math.max(...g.players.filter((p) => stillIn(p) && p.id !== me.id).map((p) => p.score)) + 1 - me.score;
   }
 
   const Farkle = { SCORES, DICE, OPEN, sizeOf, apply, anyRev, GameError, MAX_PLAYERS, OPEN_WAIT, scoreAll, keeps, bestKeep, canScore, judge, choices, bestChoice, useful, isHeld, describe, fairDie, cleanName, cleanSay, SAY_MAX, REACTIONS, create, join, start, roll, bank,
-    bankBlock, GREEDY, greedy, remove, draw, waiting, member, nextUp, hold, canHold, holdEnds, holdKeeps, back, rematch, current, active, seat, toBeat };
+    bankBlock, GREEDY, greedy, remove, draw, waiting, member, nextUp, hold, canHold, holdEnds, back, rematch, current, active, seat, toBeat };
   root.Farkle = Farkle;
   if (typeof module !== 'undefined') module.exports = Farkle;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
